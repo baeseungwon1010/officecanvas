@@ -204,6 +204,7 @@ internal class PdfPageReader(private val doc: PdfDocument) {
                     text = if (!actualUsed) actual.last()!! else ""
                     actualUsed = true
                 }
+                text = PdfScripts.normalize(text)
                 if (size > 0.1 && size < 2000 && ox.isFinite() && oy.isFinite()) {
                     // A slant: the glyph's upright leans over (in device space, y down).
                     val lean = if (Math.abs(trm.d) > 1e-9) -trm.c / Math.abs(trm.d) else 0.0
