@@ -321,7 +321,8 @@ internal object PdfLayout {
             var bestD = Double.MAX_VALUE
             for (g in groups.indices) {
                 val d = abs(c.y - baselines[g])
-                val tol = if (c.size < sizes[g] * 0.85) sizes[g] * 0.45 else min(c.size, sizes[g]) * 0.3
+                // (A script is half its line's size or so; text beside a drop cap five times its size is no script.)
+                val tol = if (c.size < sizes[g] * 0.85 && c.size * 3 >= sizes[g]) sizes[g] * 0.45 else min(c.size, sizes[g]) * 0.3
                 if (d <= tol && d < bestD) { best = g; bestD = d }
             }
             if (best < 0) { groups += mutableListOf(c); baselines += c.y; sizes += c.size } else groups[best] += c

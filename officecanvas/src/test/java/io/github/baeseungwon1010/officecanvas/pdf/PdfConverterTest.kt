@@ -183,6 +183,57 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `a table drawn as a box round each cell, the boxes apart, is one table`() {
+        // An HTML table with cell spacing: a frame, and in it a box round each cell, 2.4 pt from the next.
+        val content = StringBuilder("0.5 g\n")
+        fun box(x0: Double, y0: Double, x1: Double, y1: Double) {
+            content.append("$x0 ${y1 - 0.75} ${x1 - x0} 0.75 re f $x0 $y0 ${x1 - x0} 0.75 re f ")
+            content.append("$x0 $y0 0.75 ${y1 - y0} re f ${x1 - 0.75} $y0 0.75 ${y1 - y0} re f\n")
+        }
+        val cols = listOf(72.0 to 160.0, 162.4 to 400.0, 402.4 to 540.0)
+        val rows = (0 until 4).map { r -> (700.0 - r * 32.4).let { top -> top - 30 to top } }
+        box(70.5, rows.last().first - 1.5, 541.9, rows.first().second + 1.5)
+        for ((y0, y1) in rows) for ((x0, x1) in cols) box(x0, y0, x1, y1)
+        content.append("0 g BT /F1 10 Tf\n")
+        for ((r, row) in rows.withIndex()) for ((c, col) in cols.withIndex()) content.append("1 0 0 1 ${col.first + 4} ${row.second - 18} Tm (cell $r $c) Tj\n")
+        // And a word in a box in a box in a box (a decorated initial), which is no table.
+        for (k in 0..2) box(300.0 + k * 2.6, 300.0 + k * 2.6, 360.0 - k * 2.6, 360.0 - k * 2.6)
+        content.append("1 0 0 1 318 326 Tm (Note) Tj ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(content.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val doc = DocxParser.parse(out)
+        try {
+            val tables = all(doc.pages[0].elements).filterIsInstance<HwpxElement.Table>().filter { it.rowHeightsHu.size > 1 }
+            fun cellTexts(t: HwpxElement.Table) = t.cells.map { row -> row.map { c -> c?.let { texts(it.elements).joinToString(" ").trim() } ?: "" } }
+            val table = tables.single { t -> cellTexts(t).flatten().any { "cell 0 0" in it } }
+            assertEquals((0 until 4).map { r -> (0 until 3).map { c -> "cell $r $c" } }, cellTexts(table))
+        } finally {
+            doc.resources?.close()
+        }
+    }
+
+    @Test
+    fun `lines beside a drop cap stay lines, and a raised number is still a script`() {
+        // A 44 pt initial beside three lines of 8 pt text (all within half the initial's size of its baseline),
+        // and a footnote number raised beside 10 pt text.
+        val content = "BT /F1 44 Tf 72 640 Td (I) Tj ET BT /F1 8 Tf " +
+            "1 0 0 1 100 670 Tm (n all my life, I never saw so fine a sight) Tj " +
+            "1 0 0 1 100 656 Tm (Nothing can equal the beauty of the swells) Tj " +
+            "1 0 0 1 100 642 Tm (hollows, the green of the grass and the flowers) Tj ET " +
+            "BT /F1 10 Tf 72 560 Td (A note follows here) Tj /F1 6 Tf 4 0 Td 0 4 Td (12) Tj ET"
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(content, mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val doc = DocxParser.parse(out)
+        try {
+            val text = texts(all(doc.pages[0].elements)).joinToString("\n")
+            for (line in listOf("n all my life, I never saw so fine a sight", "Nothing can equal the beauty of the swells", "hollows, the green of the grass and the flowers"))
+                assertTrue(text, line in text)
+        } finally {
+            doc.resources?.close()
+        }
+    }
+
+    @Test
     fun `an encrypted PDF converts like the plain one`() {
         val plain = DocxParser.parse(convert("sample.pdf", ConvertFormat.DOCX))
         val aes = DocxParser.parse(convert("sample_aes256.pdf", ConvertFormat.DOCX))
