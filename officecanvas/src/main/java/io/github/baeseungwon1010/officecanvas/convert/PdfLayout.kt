@@ -860,6 +860,46 @@ internal object PdfLayout {
 
     // ---- tables -----------------------------------------------------------------
 
+    /** Indices i of the intervals [v[i], v[i + 1]] of ascending [v] that hold [x], ends included: one, or two on an edge. */
+    internal fun span(v: List<Double>, x: Double): IntRange {
+        var lo = 0; var hi = v.size
+        while (lo < hi) { val m = (lo + hi) ushr 1; if (v[m] < x) lo = m + 1 else hi = m }
+        if (lo == v.size || v.size < 2) return IntRange.EMPTY
+        if (lo == 0) return if (v[0] == x) 0..0 else IntRange.EMPTY
+        return (lo - 1)..(if (v[lo] == x && lo < v.size - 1) lo else lo - 1)
+    }
+
+    /** Lines by where they sit down the page, to find those in an area quickly. */
+    private class LineIndex(lines: List<Line>) {
+        private val byY = lines.withIndex().sortedBy { it.value.baseline - it.value.size * 0.3 }
+        private val keys = DoubleArray(byY.size) { byY[it].value.baseline - byY[it].value.size * 0.3 }
+
+        /** The lines whose middle is in [xa]..[xb] and whose body is in [ya]..[yb], in their original order. */
+        fun within(xa: Double, xb: Double, ya: Double, yb: Double): List<Line> {
+            var lo = 0; var hi = keys.size
+            while (lo < hi) { val m = (lo + hi) ushr 1; if (keys[m] < ya) lo = m + 1 else hi = m }
+            val found = ArrayList<IndexedValue<Line>>()
+            var i = lo
+            while (i < keys.size && keys[i] <= yb) { val l = byY[i].value; if ((l.x0 + l.x1) / 2 in xa..xb) found += byY[i]; i++ }
+            return found.sortedBy { it.index }.map { it.value }
+        }
+    }
+
+    /** Most grid cells a ruled table may have; and fills times cells checked for cell shading. */
+    private const val MAX_CELLS = 10_000
+    private const val MAX_FILL_CHECKS = 20_000_000L
+    /** Pieces of text the search for tables without rules may look at on a page. */
+    private const val MAX_STREAM_WORK = 20_000_000L
+    /** Word's own limit. */
+    private const val MAX_COLUMNS = 63
+
+    /** The last index i with v[i] <= x, or -1. */
+    private fun lastAtMost(v: List<Double>, x: Double): Int {
+        var lo = 0; var hi = v.size
+        while (lo < hi) { val m = (lo + hi) ushr 1; if (v[m] <= x) lo = m + 1 else hi = m }
+        return lo - 1
+    }
+
     /** A ruled table found on the page: its grid lines and what falls in it. */
     class TableGrid(val xs: List<Double>, val ys: List<Double>, val hs: List<Ruling>, val vs: List<Ruling>, val fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect>) {
         val x0 = xs.first(); val x1 = xs.last(); val y0 = ys.first(); val y1 = ys.last()
@@ -873,23 +913,37 @@ internal object PdfLayout {
 
         fun build(colLeft: Double, colRight: Double, rulings: List<Ruling>, spaceBefore: Double): ConvTable {
             val nr = ys.size - 1; val nc = xs.size - 1
+            // The rulings on each grid line, and the lines in each grid cell (a line on a
+            // cell edge is in both cells), found once rather than for every cell.
+            val vAt = xs.map { x -> vs.filter { abs(it.x0 - x) < 1.5 } }
+            val hsByY = hs.withIndex().sortedBy { it.value.y0 }
+            val hAt = ys.map { y -> near(hsByY, y) }
+            val inCell = HashMap<Int, MutableList<Int>>()
+            for ((i, l) in lines.withIndex()) {
+                val cx = (l.x0 + l.x1) / 2; val cy = l.baseline - l.size * 0.3
+                for (r in span(ys, cy)) for (c in span(xs, cx)) inCell.getOrPut(r * nc + c) { ArrayList(2) } += i
+            }
             // Cells merge where the ruling between them is missing.
-            fun vCovered(x: Double, ya: Double, yb: Double) = covered(vs.filter { abs(it.x0 - x) < 1.5 }.map { it.y0 to it.y1 }, ya, yb)
-            fun hCovered(y: Double, xa: Double, xb: Double) = covered(hs.filter { abs(it.y0 - y) < 1.5 }.map { it.x0 to it.x1 }, xa, xb)
+            fun vCovered(c: Int, ya: Double, yb: Double) = covered(vAt[c].map { it.y0 to it.y1 }, ya, yb)
+            fun hCovered(r: Int, xa: Double, xb: Double) = covered(hAt[r].map { it.x0 to it.x1 }, xa, xb)
             val owner = Array(nr) { IntArray(nc) { -1 } }
             val cells = ArrayList<IntArray>() // r, c, rowSpan, colSpan
             for (r in 0 until nr) for (c in 0 until nc) {
                 if (owner[r][c] >= 0) continue
                 var cs = 1
-                while (c + cs < nc && !vCovered(xs[c + cs], ys[r], ys[r + 1]) && owner[r][c + cs] < 0) cs++
+                while (c + cs < nc && !vCovered(c + cs, ys[r], ys[r + 1]) && owner[r][c + cs] < 0) cs++
                 var rs = 1
-                while (r + rs < nr && (c until c + cs).all { k -> !hCovered(ys[r + rs], xs[k], xs[k + 1]) && owner[r + rs][k] < 0 }) rs++
+                while (r + rs < nr && (c until c + cs).all { k -> !hCovered(r + rs, xs[k], xs[k + 1]) && owner[r + rs][k] < 0 }) rs++
                 for (rr in r until r + rs) for (cc in c until c + cs) owner[rr][cc] = cells.size
                 cells += intArrayOf(r, c, rs, cs)
             }
+            // Fills that could shade a cell: in the table and not wider than it. (So many against
+            // so many cells is a crafted page; it goes unshaded.)
+            val cellFills = fills.filter { f -> f.w < (x1 - x0) * 1.05 && f.x < x1 && f.x + f.w > x0 && f.y < y1 && f.y + f.h > y0 }
+                .takeIf { it.size.toLong() * cells.size <= MAX_FILL_CHECKS }.orEmpty()
             val out = cells.map { (r, c, rs, cs) ->
                 val cx0 = xs[c]; val cx1 = xs[c + cs]; val cy0 = ys[r]; val cy1 = ys[r + rs]
-                val inside = lines.filter { l -> (l.x0 + l.x1) / 2 in cx0..cx1 && l.baseline - l.size * 0.3 in cy0..cy1 }
+                val inside = sortedSetOf<Int>().also { set -> for (rr in r until r + rs) for (cc in c until c + cs) inCell[rr * nc + cc]?.let { set += it } }.map { lines[it] }
                 // Paragraphs and pictures in the cell, top to bottom.
                 val placed = ArrayList<Pair<Double, ConvBlock>>()
                 for (b in blocks(inside)) {
@@ -912,14 +966,24 @@ internal object PdfLayout {
                     val above = textTop - cy0; val below = cy1 - textBottom
                     when { abs(above - below) < max(3.0, (cy1 - cy0) * 0.1) && above > 4 -> 1; below < above * 0.4 -> 2; else -> 0 }
                 }
-                val fill = fills.filter { f -> f.x <= cx0 + 2 && f.x + f.w >= cx1 - 2 && f.y <= cy0 + 2 && f.y + f.h >= cy1 - 2 && f.w < (x1 - x0) * 1.05 }
+                val fill = cellFills.filter { f -> f.x <= cx0 + 2 && f.x + f.w >= cx1 - 2 && f.y <= cy0 + 2 && f.y + f.h >= cy1 - 2 && f.w < (x1 - x0) * 1.05 }
                     .minByOrNull { it.w * it.h }?.color?.takeIf { !isWhite(it) }
                 fun border(found: Ruling?) = found?.takeIf { it.width > 0 }?.let { ConvBorder(it.width.coerceIn(0.25, 6.0), it.color) }
-                fun hBorder(y: Double) = border(hs.firstOrNull { abs(it.y0 - y) < 1.5 && it.x0 <= (cx0 + cx1) / 2 && it.x1 >= (cx0 + cx1) / 2 })
-                fun vBorder(x: Double) = border(vs.firstOrNull { abs(it.x0 - x) < 1.5 && it.y0 <= (cy0 + cy1) / 2 && it.y1 >= (cy0 + cy1) / 2 })
-                ConvCell(r, c, rs, cs, blocks, fill, hBorder(cy0), hBorder(cy1), vBorder(cx0), vBorder(cx1), vAlign)
+                fun hBorder(row: Int) = border(hAt[row].firstOrNull { it.x0 <= (cx0 + cx1) / 2 && it.x1 >= (cx0 + cx1) / 2 })
+                fun vBorder(col: Int) = border(vAt[col].firstOrNull { it.y0 <= (cy0 + cy1) / 2 && it.y1 >= (cy0 + cy1) / 2 })
+                ConvCell(r, c, rs, cs, blocks, fill, hBorder(r), hBorder(r + rs), vBorder(c), vBorder(c + cs), vAlign)
             }
             return ConvTable(x0 - colLeft, xs.zipWithNext { a, b -> b - a }, ys.zipWithNext { a, b -> b - a }, out, spaceBefore)
+        }
+
+        /** Rulings within 1.5 of [y], in their order in [hs]; [sorted] is hs's indices by y. */
+        private fun near(sorted: List<IndexedValue<Ruling>>, y: Double): List<Ruling> {
+            var lo = 0; var hi = sorted.size
+            while (lo < hi) { val m = (lo + hi) ushr 1; if (sorted[m].value.y0 <= y - 1.5) lo = m + 1 else hi = m }
+            val out = ArrayList<IndexedValue<Ruling>>()
+            var i = lo
+            while (i < sorted.size && sorted[i].value.y0 < y + 1.5) { if (abs(sorted[i].value.y0 - y) < 1.5) out += sorted[i]; i++ }
+            return out.sortedBy { it.index }.map { it.value }
         }
 
         private fun covered(spans: List<Pair<Double, Double>>, a: Double, b: Double): Boolean {
@@ -944,6 +1008,7 @@ internal object PdfLayout {
             val taken = open.flatMapTo(HashSet()) { it.lines }
             return open + streamTables(lines.filter { it !in taken }, hs, content)
         }
+        val linesIn = LineIndex(lines)::within
         // Union-find over crossings.
         val all = hs + vs
         val parent = IntArray(all.size) { it }
@@ -965,7 +1030,9 @@ internal object PdfLayout {
             if (xs.size < 2 || ys.size < 2) continue
             val width = xs.last() - xs.first(); val height = ys.last() - ys.first()
             if (width < 20 || height < 8) continue
-            val inside = lines.filter { l -> (l.x0 + l.x1) / 2 in xs.first()..xs.last() && l.baseline - l.size * 0.3 in ys.first()..ys.last() }
+            // A grid of more cells than a word processor's table holds is a drawing (or a crafted page).
+            if ((xs.size - 1).toLong() * (ys.size - 1) > MAX_CELLS || xs.size - 1 > MAX_COLUMNS) continue
+            val inside = linesIn(xs.first(), xs.last(), ys.first(), ys.last())
             // A frame with nothing in it is a drawing, not a table.
             if (inside.isEmpty()) continue
             // Nor is a grid of mostly empty cells: a chart's gridlines, with a legend in one.
@@ -973,7 +1040,7 @@ internal object PdfLayout {
             if (cells >= 12) {
                 val used = inside.map { l ->
                     val cx = (l.x0 + l.x1) / 2; val cy = l.baseline - l.size * 0.3
-                    xs.indexOfLast { it <= cx } to ys.indexOfLast { it <= cy }
+                    lastAtMost(xs, cx) to lastAtMost(ys, cy)
                 }.toSet().size
                 if (used * 10 < cells) continue
             }
@@ -988,9 +1055,10 @@ internal object PdfLayout {
         val kept = out.filter { t ->
             !(t.xs.size == 2 && ((t.x1 - t.x0) * (t.y1 - t.y0) > pageArea * 0.45 || t.ys.size == 2 && out.any { o -> o !== t && t.encloses(o) }))
         }
+        // Each line in the smallest table around it.
         for (t in kept) t.lines.clear()
-        for (l in lines) kept.filter { t -> (l.x0 + l.x1) / 2 in t.x0..t.x1 && l.baseline - l.size * 0.3 in t.y0..t.y1 }
-            .minByOrNull { (it.x1 - it.x0) * (it.y1 - it.y0) }?.lines?.add(l)
+        val taken0 = java.util.IdentityHashMap<Line, Boolean>()
+        for (t in kept.sortedBy { (it.x1 - it.x0) * (it.y1 - it.y0) }) for (l in linesIn(t.x0, t.x1, t.y0, t.y1)) if (taken0.put(l, true) == null) t.lines += l
         // Each table under the smallest one around it.
         for (t in kept) kept.filter { o -> o !== t && o.encloses(t) }.minByOrNull { (it.x1 - it.x0) * (it.y1 - it.y0) }?.children?.add(t)
         for (t in kept) t.children.retainAll { c -> c.nested().any { it.lines.isNotEmpty() } }
@@ -1020,8 +1088,10 @@ internal object PdfLayout {
         }
         rows.forEach { r -> r.sortBy { it.x0 } }
         val out = ArrayList<TableGrid>()
+        // Pieces looked at over all the runs tried: real pages use a small part of it.
+        val budget = longArrayOf(MAX_STREAM_WORK)
         var i = 0
-        while (i < rows.size) {
+        while (i < rows.size && budget[0] > 0) {
             if (rows[i].size < 2) { i++; continue }
             val run = arrayListOf<List<Line>>(rows[i])
             var j = i + 1
@@ -1040,7 +1110,7 @@ internal object PdfLayout {
             // The rows that follow may be something else: the longest run that is a table.
             var end = run.size
             var table: TableGrid? = null
-            while (end >= 3 && table == null) { table = streamTable(run.subList(0, end), hs, content, ::inkX0, ::inkX1); if (table == null) end-- }
+            while (end >= 3 && table == null && budget[0] > 0) { table = streamTable(run.subList(0, end), hs, content, ::inkX0, ::inkX1, budget); if (table == null) end-- }
             if (table == null) { i++; continue }
             out += table
             i += end
@@ -1050,10 +1120,11 @@ internal object PdfLayout {
 
     private val LIST_MARK = Regex("[\\p{So}\\p{Sm}\\p{Pd}\\p{Po}•◦▪▫■□●○◆◇►▶➢✓✔-]|\\(?[0-9A-Za-z가-힣]{1,3}[.)]")
 
-    private fun streamTable(run: List<List<Line>>, hs: List<Ruling>, content: PdfPageContent, inkX0: (Line) -> Double, inkX1: (Line) -> Double): TableGrid? {
+    private fun streamTable(run: List<List<Line>>, hs: List<Ruling>, content: PdfPageContent, inkX0: (Line) -> Double, inkX1: (Line) -> Double, budget: LongArray): TableGrid? {
         val multi = run.filter { it.size >= 2 }
         if (multi.size < 3) return null
         val pieces = run.flatten()
+        budget[0] = budget[0] - pieces.size
         val em = pieces.map { it.size }.sorted()[pieces.size / 2]
         // Short pieces, not running text; and not a code listing.
         if (pieces.any { inkX1(it) - inkX0(it) > em * 18 }) return null
@@ -1089,13 +1160,17 @@ internal object PdfLayout {
             } else b++
         }
         if (seps.isEmpty()) return null
+        // More columns than a word processor's table holds is not one.
+        if (seps.size + 1 > MAX_COLUMNS) return null
         val starts = listOf(x0 - 1) + seps
-        fun column(l: Line) = starts.indexOfLast { it <= (inkX0(l) + inkX1(l)) / 2 }
+        fun column(l: Line) = lastAtMost(starts, (inkX0(l) + inkX1(l)) / 2)
         // No piece across a column boundary, and text in each column in most rows.
-        if (pieces.any { l -> seps.any { x -> inkX0(l) < x && inkX1(l) > x } }) return null
+        if (pieces.any { l -> val k = lastAtMost(seps, inkX0(l)) + 1; k < seps.size && seps[k] > inkX0(l) && seps[k] < inkX1(l) }) return null
         // Bullets or numbers before text are a list.
         if (pieces.filter { column(it) == 0 }.all { LIST_MARK.matches(it.text.trim()) }) return null
-        if ((0..seps.size).any { c -> multi.count { r -> r.any { column(it) == c } } * 5 < multi.size * 3 }) return null
+        val rowsWith = IntArray(seps.size + 1)
+        for (r in multi) for (c in r.mapTo(HashSet()) { column(it) }) if (c in rowsWith.indices) rowsWith[c]++
+        if (rowsWith.any { it * 5 < multi.size * 3 }) return null
         // Rows: each row of several pieces starts one; a line on its own continues it.
         val bands = ArrayList<MutableList<Line>>()
         for (r in run) if (r.size >= 2 || bands.isEmpty()) bands += r.toMutableList() else bands.last() += r
@@ -1138,6 +1213,7 @@ internal object PdfLayout {
         }
         val sorted = rules.filter { it.x1 - it.x0 > 40 }
         val used = HashSet<Rule>()
+        val index = LineIndex(lines)
         for (start in sorted) {
             if (start in used) continue
             val group = arrayListOf(start)
@@ -1151,15 +1227,18 @@ internal object PdfLayout {
             val ys = cluster(group.map { it.y })
             if (ys.size < 3) continue
             val x0 = group.minOf { it.x0 }; val x1 = group.maxOf { it.x1 }
-            val pieces = lines.filter { l -> (l.x0 + l.x1) / 2 in x0..x1 && l.baseline - l.size * 0.3 in ys.first()..ys.last() }
+            val pieces = index.within(x0, x1, ys.first(), ys.last())
             if (pieces.size < 4) continue
             // How many rows' text covers each half point across.
             val rows = ys.size - 1
+            // Each row's pieces (a piece on a rule is in both rows), found once.
+            val inRow = Array(rows) { ArrayList<Line>() }
+            for (l in pieces) for (r in span(ys, l.baseline - l.size * 0.3)) inRow[r] += l
             val bins = ((x1 - x0) * 2).toInt().coerceIn(1, 20_000)
             val cover = IntArray(bins)
             for (r in 0 until rows) {
                 val hit = BooleanArray(bins)
-                for (l in pieces) if (l.baseline - l.size * 0.3 in ys[r]..ys[r + 1]) {
+                for (l in inRow[r]) {
                     for (b in ((l.x0 - x0) * 2).toInt().coerceIn(0, bins - 1)..((l.x1 - x0) * 2).toInt().coerceIn(0, bins - 1)) hit[b] = true
                 }
                 for (b in 0 until bins) if (hit[b]) cover[b]++
@@ -1176,10 +1255,12 @@ internal object PdfLayout {
                 } else b++
             }
             if (seps.isEmpty()) continue
+            // More cells than a word processor's table holds: not a table (nor worth trying again).
+            if (seps.size + 1 > MAX_COLUMNS || (seps.size + 1).toLong() * rows > MAX_CELLS) { used += group; continue }
             val xs = listOf(x0) + seps + listOf(x1)
             val virtual = ArrayList<Ruling>()
             for (x in seps) for (r in 0 until rows) {
-                val crossed = pieces.any { l -> l.baseline - l.size * 0.3 in ys[r]..ys[r + 1] && l.x0 < x - 0.5 && l.x1 > x + 0.5 }
+                val crossed = inRow[r].any { l -> l.x0 < x - 0.5 && l.x1 > x + 0.5 }
                 if (!crossed) virtual += Ruling(x, ys[r], x, ys[r + 1], 0.0, 0)
             }
             used += group
