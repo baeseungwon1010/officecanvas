@@ -47,6 +47,8 @@ The Hangul generators lay text out with fixed metrics instead of a real layout e
 
 `PdfMaliciousInputTest` does the same for `PdfConverter`: reference loops, a page tree holding itself, a broken and a self-referencing cross-reference, arrays and dictionaries nested 100,000 deep, a form that draws itself, a 300 MB decompression bomb, absurd page sizes, lengths and counts, three million glyphs and a million path operators, a CMap of 100 full-range mappings, and broken encryption dictionaries; each file must convert (or be refused as `OfficeCanvasException`) to every format.
 
+`PdfLimitsTest` holds files built to make reading slow or large: a font's cmap repeating one huge range, a ToUnicode CMap of 200,000 ranges, a million codespace ranges, fax data coding a row a bit, PNG predictor rows 64 MB long named a thousand times, a 60 MB form drawn sixteen times, a picture drawn sixteen times (decoded once), a ruled grid of 100,000 cells, letters scattered one per line over a large page, a picture placed a hundred times (stored once), and JPEG data with another file after it. Each must finish within seconds.
+
 Beyond those, `FuzzTool` renders randomly damaged copies of the sample documents (bytes changed, flipped or copied from elsewhere; for `.pptx` and `.hwpx` one XML part is damaged and the zip packed again, so the damage reaches the parser instead of stopping at a checksum) and reports any copy that hangs for 30 seconds, throws anything but `OfficeCanvasException`, or takes over 5 seconds, keeping it under `officecanvas/build/fuzz`:
 
 ```

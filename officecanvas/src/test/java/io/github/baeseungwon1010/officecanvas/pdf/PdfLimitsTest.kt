@@ -13,7 +13,9 @@ import java.util.zip.Deflater
 /**
  * Files built to make reading slow or large stay cheap: a font's cmap repeating one huge
  * range, a ToUnicode CMap of 200 000 ranges no text uses, a million codespace ranges, fax
- * data coding a row a bit. Each took minutes, or ran out of memory, before its limit.
+ * data coding a row a bit, predictor rows far longer than their data, a large form or
+ * picture drawn again and again, a ruled grid of 100 000 cells. Each took minutes, or
+ * ran out of memory, before its limit.
  */
 class PdfLimitsTest {
 
@@ -141,5 +143,63 @@ class PdfLimitsTest {
         val s = (System.nanoTime() - t0) / 1e9
         // (About five seconds; it took minutes.)
         assertTrue("took $s s", s < 30)
+    }
+
+    @Test
+    fun `predictor rows longer than their data cost only the data`() {
+        // One 16-byte stream, named a thousand times as the page's contents, with PNG rows 64 MB long.
+        val data = stream("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Colors 32 /BitsPerComponent 16 /Columns 1048576 >>", deflate(ByteArray(16)))
+        val f = page("[" + "5 0 R ".repeat(1000) + "]", "<< >>", listOf(data))
+        readQuickly(f)
+    }
+
+    @Test
+    fun `a large form drawn many times runs within the page's budget`() {
+        val form = stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Filter /FlateDecode", deflate(ByteArray(60 shl 20) { ' '.code.toByte() }))
+        readQuickly(page("/Fm Do ".repeat(16), "<< /XObject << /Fm 5 0 R >> >>", listOf(form)), seconds = 15.0)
+    }
+
+    @Test
+    fun `a picture drawn many times on a page is decoded once`() {
+        val image = stream("/Type /XObject /Subtype /Image /Width 2000 /Height 2000 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode",
+            deflate(ByteArray(2000 * 2000) { 0x80.toByte() }))
+        val f = page((0 until 16).joinToString(" ") { "q 50 0 0 50 ${(it % 10) * 55} ${(it / 10) * 55 + 20} cm /Im1 Do Q" }, "<< /XObject << /Im1 5 0 R >> >>", listOf(image))
+        val doc = PdfDocument.open(f)
+        try {
+            val pictures = PdfPageReader(doc).read(doc.pages[0]).pictures
+            assertEquals(16, pictures.size)
+            val first = pictures[0].image()
+            assertTrue(pictures.all { it.image() === first })
+        } finally { doc.close() }
+    }
+
+    @Test
+    fun `a ruled grid of a hundred thousand cells converts in time`() {
+        for (n in listOf(90, 320)) {
+            val c = StringBuilder("0 0 0 RG 0.5 w\n")
+            for (i in 0..n) { c.append("20 ${20 + i * 12} m ${20 + n * 12} ${20 + i * 12} l S\n"); c.append("${20 + i * 12} 20 m ${20 + i * 12} ${20 + n * 12} l S\n") }
+            c.append("BT /F1 6 Tf\n")
+            for (r in 0 until n) for (col in 0 until n) c.append("1 0 0 1 ${23 + col * 12} ${23 + r * 12} Tm (x) Tj\n")
+            c.append("ET\n")
+            val f = page(c.toString(), "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>", emptyList(), size = n * 12 + 40)
+            val out = File.createTempFile("grid", ".docx").apply { deleteOnExit() }
+            val t0 = System.nanoTime()
+            PdfConverter.convert(f, out, ConvertFormat.DOCX)
+            val s = (System.nanoTime() - t0) / 1e9
+            assertTrue("$n x $n: took $s s", s < 30)
+        }
+    }
+
+    @Test
+    fun `JPEG data is copied only when it is a JPEG, and only up to its end`() {
+        fun b(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+        // SOI, APP0, a baseline frame, a scan whose data holds a stuffed 0xFF, EOI.
+        val jpeg = b(0xFF, 0xD8) + b(0xFF, 0xE0, 0, 16) + "JFIF".toByteArray() + ByteArray(10) +
+            b(0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0) + b(0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0x3F, 0) +
+            b(0x12, 0x34, 0xFF, 0x00, 0x56) + b(0xFF, 0xD9)
+        val tail = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".toByteArray()
+        assertEquals(jpeg.size, PdfImages.jpeg(jpeg + tail)?.size)
+        assertEquals(null, PdfImages.jpeg(tail))
+        assertEquals(null, PdfImages.jpeg(byteArrayOf(-1, -40, -1, -32, 0, 1)))
     }
 }
