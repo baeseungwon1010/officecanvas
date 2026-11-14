@@ -140,7 +140,7 @@ object PdfConverter {
                     else -> if (serif > sans) "Times New Roman" else "Arial"
                 }
                 // Pages as laid out, [tight]er where that was needed, [mark]ed for PdfFit.
-                fun write(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) {
+                fun writePages(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) {
                     for ((i, p) in pages.withIndex()) {
                         val c = reader.read(p)
                         val pictures = c.pictures.mapNotNull { pic ->
@@ -159,6 +159,12 @@ object PdfConverter {
                         sink.page(page)
                     }
                     sink.finish()
+                }
+                fun write(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) = try {
+                    writePages(sink, tight, fixed, mark)
+                } catch (e: Throwable) {
+                    sink.abort()
+                    throw e
                 }
                 // Each PDF page should stay one page: laid out as a word processor would, pages whose
                 // text runs onto the next are set tighter, a step at a time.

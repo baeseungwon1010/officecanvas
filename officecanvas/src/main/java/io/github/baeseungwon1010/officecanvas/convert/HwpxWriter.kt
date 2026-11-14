@@ -13,7 +13,8 @@ import kotlin.math.roundToLong
 internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : PageSink {
 
     private val zip = PlainZip(out)
-    private val sections = ArrayList<StringBuilder>()
+    /** Sections written so far, each spooled page by page; [body] is the page being written. */
+    private val sections = ArrayList<Spool>()
     private var body = StringBuilder()
     private var section: ConvPage? = null
     private var pageIndex = 0
@@ -50,8 +51,7 @@ internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : 
         val prev = section
         val newSection = prev == null || !sameSetup(prev, page)
         if (newSection) {
-            if (prev != null) sections += body
-            body = StringBuilder()
+            sections += Spool()
             section = page
         }
         val breakPage = !newSection
@@ -69,7 +69,11 @@ internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : 
             first = false
         }
         pageIndex++
+        sections.last().append(body)
+        body.setLength(0)
     }
+
+    override fun abort() { for (s in sections) s.delete() }
 
     /** What a section's first paragraph carries: the section's page setup, and the header and footer controls. */
     private fun leadControls(page: ConvPage, newSection: Boolean): String {
@@ -237,7 +241,6 @@ internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : 
     // ---- package ----
 
     override fun finish() {
-        section?.let { sections += body }
         // Header and footer controls, once known, in each section's first paragraph.
         val decor = StringBuilder()
         val bodyWidth = section?.let { hu(it.width - it.marginLeft - it.marginRight) } ?: 42520
@@ -245,9 +248,17 @@ internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : 
         footer?.let { paras -> decor.append(headerFooter("footer", paras, bodyWidth, hu(maxOf(section?.marginBottom?.minus(footerBottom) ?: 0.0, 10.0)))) }
         val headerDistance = hu(headerTop).toString(); val footerDistance = hu(footerBottom).toString()
         text("version.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="Hancom Office Hangul" appVersion="13, 0, 0, 3901 WIN32LEWindows_10"/>""")
-        for ((i, s) in sections.withIndex()) {
-            val xml = s.toString().replace(HEADER_CTRL, decor.toString()).replace(HEADER_DISTANCE, headerDistance).replace(FOOTER_DISTANCE, footerDistance)
-            text("Contents/section$i.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec $NS>$xml</hs:sec>""")
+        val marks = mapOf(HEADER_CTRL to decor.toString(), HEADER_DISTANCE to headerDistance, FOOTER_DISTANCE to footerDistance)
+        try {
+            for ((i, s) in sections.withIndex()) zip.addStreamed("Contents/section$i.xml") { out ->
+                val w = java.io.OutputStreamWriter(out, Charsets.UTF_8).buffered(1 shl 16)
+                w.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec $NS>""")
+                s.copyTo(w, marks)
+                w.write("</hs:sec>")
+                w.flush()
+            }
+        } finally {
+            abort()
         }
         text("Contents/header.xml", headerXml(sections.size))
         val sectionItems = sections.indices.joinToString("") { "<opf:item id=\"section$it\" href=\"Contents/section$it.xml\" media-type=\"application/xml\"/>" }

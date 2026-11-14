@@ -14,7 +14,9 @@ import kotlin.math.roundToLong
 internal class DocxWriter(out: OutputStream, private val defaultFont: String) : PageSink {
 
     private val zip = ZipOutputStream(out)
+    /** The page being written; each page then goes to [spool], so a long document isn't held in memory. */
     private val body = StringBuilder()
+    private val spool = Spool()
     private val rels = StringBuilder()
     private var images = 0
     private var drawingId = 1
@@ -32,6 +34,18 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
     private var footerBottom = 0.0
 
     override fun page(page: ConvPage) {
+        pageBody(page)
+        flushBody()
+    }
+
+    private fun flushBody() {
+        spool.append(body)
+        body.setLength(0)
+    }
+
+    override fun abort() = spool.delete()
+
+    private fun pageBody(page: ConvPage) {
         val prev = section
         // A page of another size (or margins) ends the section before it.
         if (prev != null && !sameSetup(prev, page)) {
@@ -88,13 +102,23 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
 
     override fun finish() {
         section?.let { body.append(sectPr(it)) }
+        flushBody()
         // Section properties name the header and footer once they're known.
         var refs = ""
         header?.let { refs += "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>"; part("word/header1.xml", "hdr", it); rels.append("<Relationship Id=\"rIdHeader\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>") }
         footer?.let { refs += "<w:footerReference w:type=\"default\" r:id=\"rIdFooter\"/>"; part("word/footer1.xml", "ftr", it); rels.append("<Relationship Id=\"rIdFooter\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>") }
-        val text = body.toString().replace(SECT_REFS, refs)
-            .replace(HEADER_DISTANCE, tw(headerTop).toString()).replace(FOOTER_DISTANCE, tw(footerBottom).toString())
-        put("word/document.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document $NS><w:body>$text</w:body></w:document>""")
+        val marks = mapOf(SECT_REFS to refs, HEADER_DISTANCE to tw(headerTop).toString(), FOOTER_DISTANCE to tw(footerBottom).toString())
+        try {
+            zip.putNextEntry(ZipEntry("word/document.xml"))
+            val w = java.io.OutputStreamWriter(zip, Charsets.UTF_8).buffered(1 shl 16)
+            w.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document $NS><w:body>""")
+            spool.copyTo(w, marks)
+            w.write("</w:body></w:document>")
+            w.flush()
+            zip.closeEntry()
+        } finally {
+            spool.delete()
+        }
         put("word/styles.xml", styles())
         // Each font's family and pitch: a reader without the font substitutes one like it (a fixed-pitch one for code).
         put("word/fontTable.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:fonts xmlns:w=\"$W\">" +
@@ -364,4 +388,6 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
 internal interface PageSink {
     fun page(page: ConvPage)
     fun finish()
+    /** Gives up on the document (conversion failed): drops what was kept for it. */
+    fun abort() {}
 }

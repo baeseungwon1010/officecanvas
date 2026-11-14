@@ -38,6 +38,44 @@ internal class PlainZip(private val out: OutputStream) {
         offset += header.size() + payload.size
     }
 
+    /**
+     * Adds an entry that [write] writes, deflated into a temporary file first (the
+     * local header needs the sizes and CRC before the data), so it is never in
+     * memory whole.
+     */
+    fun addStreamed(name: String, write: (OutputStream) -> Unit) {
+        val tmp = java.io.File.createTempFile("officecanvas-entry", ".bin")
+        try {
+            val crc = CRC32()
+            var size = 0L
+            val d = Deflater(Deflater.DEFAULT_COMPRESSION, true)
+            try {
+                java.util.zip.DeflaterOutputStream(java.io.FileOutputStream(tmp).buffered(1 shl 16), d, 1 shl 16).use { z ->
+                    write(object : OutputStream() {
+                        override fun write(b: Int) { crc.update(b); size++; z.write(b) }
+                        override fun write(b: ByteArray, off: Int, len: Int) { crc.update(b, off, len); size += len; z.write(b, off, len) }
+                    })
+                }
+            } finally {
+                d.end()
+            }
+            val csize = tmp.length()
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val header = ByteArrayOutputStream(30 + nameBytes.size)
+            header.int(0x04034b50); header.short(20); header.short(0); header.short(8)
+            header.short(0); header.short(0x21)
+            header.int(crc.value.toInt()); header.int(csize.toInt()); header.int(size.toInt())
+            header.short(nameBytes.size); header.short(0)
+            header.write(nameBytes)
+            out.write(header.toByteArray())
+            java.io.FileInputStream(tmp).use { it.copyTo(out, 1 shl 16) }
+            entries += Central(nameBytes, 8, crc.value, csize, size, offset)
+            offset += header.size() + csize
+        } finally {
+            tmp.delete()
+        }
+    }
+
     fun finish() {
         val dir = ByteArrayOutputStream()
         for (e in entries) {
