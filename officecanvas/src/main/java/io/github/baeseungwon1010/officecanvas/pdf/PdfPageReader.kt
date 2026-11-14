@@ -76,6 +76,12 @@ internal class PdfPageReader(private val doc: PdfDocument) {
     private var ops = 0L
     /** Shapes and pictures painted so far on the page: their order, the later over the earlier. */
     private var painted = 0
+    /** Content bytes run on the page so far, forms included each time they are drawn. */
+    private var lexed = 0L
+    /** Streams decoded on this page: a form or content part drawn many times is decoded once. */
+    private val decodedStreams = java.util.IdentityHashMap<PdfStream, ByteArray?>()
+    /** Pictures placed on this page, one decoding each however often they are drawn. */
+    private val placed = HashMap<Pair<Int, Int>, Pair<PdfStream, Lazy<PdfImages.Image?>>>()
 
     fun read(page: PdfDocument.Page): PdfPageContent {
         val box = page.cropBox
@@ -90,6 +96,7 @@ internal class PdfPageReader(private val doc: PdfDocument) {
         }
         val (pw, ph) = if (page.rotate == 90 || page.rotate == 270) h to w else w to h
         chars.clear(); lines.clear(); rects.clear(); pictures.clear(); shapes.clear(); ops = 0; painted = 0
+        lexed = 0; decodedStreams.clear(); placed.clear()
         val content = contentBytes(page.dict["Contents"])
         if (content != null) run(content, page.resources, State(), 0)
         annotations(page)
@@ -122,7 +129,7 @@ internal class PdfPageReader(private val doc: PdfDocument) {
             val sx = Math.abs(rect[2] - rect[0]) / bw; val sy = Math.abs(rect[3] - rect[1]) / bh
             val fit = Matrix(sx, 0.0, 0.0, sy, rx - xs.min() * sx, ry - ys.min() * sy)
             val state = State(ctm = form.times(fit))
-            val data = doc.streamBytes(stream) ?: continue
+            val data = bytesOf(stream) ?: continue
             if (data.size < MAX_CONTENT) run(data, doc.dict(stream.dict["Resources"]) ?: page.resources, state, 1)
         }
     }
@@ -133,7 +140,7 @@ internal class PdfPageReader(private val doc: PdfDocument) {
             is PdfArray -> {
                 val out = java.io.ByteArrayOutputStream()
                 for (item in c.items.take(10_000)) {
-                    (doc.resolve(item) as? PdfStream)?.let { s -> doc.streamBytes(s)?.let { out.write(it); out.write(10) } }
+                    (doc.resolve(item) as? PdfStream)?.let { s -> bytesOf(s)?.let { out.write(it); out.write(10) } }
                     if (out.size() > MAX_CONTENT) break
                 }
                 out.toByteArray()
@@ -142,8 +149,18 @@ internal class PdfPageReader(private val doc: PdfDocument) {
         }
     }
 
+    /** [s] decoded; small streams are kept for the page (a large one, drawn again, is decoded again, within [MAX_RUN]). */
+    private fun bytesOf(s: PdfStream): ByteArray? {
+        if (decodedStreams.containsKey(s)) return decodedStreams[s]
+        if (lexed >= MAX_RUN) return null
+        return doc.streamBytes(s).also { if (it == null || it.size <= KEEP_STREAM) decodedStreams[s] = it }
+    }
+
     private fun run(data: ByteArray, resources: PdfDict?, initial: State, depth: Int) {
         if (depth > MAX_FORM_DEPTH) return
+        // However the page repeats its forms, it runs at most so much content.
+        if (lexed + data.size > MAX_RUN) return
+        lexed += data.size
         val lex = PdfLexer(ByteBuffer.wrap(data))
         val stack = ArrayList<State>()
         var gs = initial.copy()
@@ -343,7 +360,7 @@ internal class PdfPageReader(private val doc: PdfDocument) {
                             val m = doc.array(x.dict["Matrix"])?.items?.map { doc.num(it) ?: 0.0 }?.takeIf { it.size == 6 }
                             val inner = gs.copy()
                             if (m != null) inner.ctm = Matrix(m[0], m[1], m[2], m[3], m[4], m[5]).times(gs.ctm)
-                            val data = doc.streamBytes(x)
+                            val data = bytesOf(x)
                             if (data != null && data.size < MAX_CONTENT) run(data, doc.dict(x.dict["Resources"]) ?: resources, inner, depth + 1)
                         }
                     }
@@ -376,7 +393,10 @@ internal class PdfPageReader(private val doc: PdfDocument) {
         val w = xs.max() - xs.min(); val h = ys.max() - ys.min()
         if (w < 1 || h < 1) return
         val fill = gs.fill
-        pictures += PdfPicture(xs.min(), ys.min(), w, h, order = painted++) { PdfImages.decode(doc, s, fill) }
+        // (An image mask takes the fill colour, so each colour is its own picture.)
+        val key = System.identityHashCode(s) to fill
+        val image = placed[key]?.takeIf { it.first === s }?.second ?: lazy { PdfImages.decode(doc, s, fill) }.also { placed[key] = s to it }
+        pictures += PdfPicture(xs.min(), ys.min(), w, h, order = painted++) { image.value }
     }
 
     /** "BI <dict> ID <data> EI" (8.9.7). */
@@ -414,6 +434,9 @@ internal class PdfPageReader(private val doc: PdfDocument) {
     companion object {
         const val BLACK = 0xFF000000.toInt()
         const val MAX_CONTENT = 64 shl 20
+        /** Content run per page, counting a form each time it is drawn. */
+        const val MAX_RUN = 128L shl 20
+        private const val KEEP_STREAM = 1 shl 20
         const val MAX_OPS = 5_000_000L
         const val MAX_CHARS = 500_000
         const val MAX_SHAPES = 200_000
