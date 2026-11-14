@@ -1,6 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.convert
 
 import io.github.baeseungwon1010.officecanvas.pdf.PdfChar
+import io.github.baeseungwon1010.officecanvas.pdf.PdfScripts
 import io.github.baeseungwon1010.officecanvas.pdf.PdfFont
 import io.github.baeseungwon1010.officecanvas.pdf.StandardWidths
 import java.util.IdentityHashMap
@@ -234,12 +235,12 @@ internal object PdfLayout {
             for (m in Regex("\\d+").findAll(r.text)) {
                 if (m.value.toIntOrNull() != n) continue
                 if (m.range.first > last) runs += r.copyText(r.text.substring(last, m.range.first))
-                runs += ConvRun(m.value, r.font, r.size, r.bold, r.italic, r.underline, r.color, r.script, field = "PAGE", spacing = r.spacing, scale = r.scale, mono = r.mono, serif = r.serif)
+                runs += ConvRun(m.value, r.font, r.size, r.bold, r.italic, r.underline, r.color, r.script, field = "PAGE", spacing = r.spacing, scale = r.scale, mono = r.mono, serif = r.serif, rtl = r.rtl, csFont = r.csFont)
                 last = m.range.last + 1
             }
             runs += if (last == 0) r else r.copyText(r.text.substring(last))
         }
-        return ConvParagraph(runs.filter { it.text.isNotEmpty() }, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs)
+        return ConvParagraph(runs.filter { it.text.isNotEmpty() }, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl)
     }
 
     /** Filled rectangles outside the tables, which may lie behind paragraphs. */
@@ -427,7 +428,8 @@ internal object PdfLayout {
     // ---- runs -------------------------------------------------------------------
 
     /** A line's text as styled runs, spaces put where the gaps are. */
-    private fun runs(line: Line, rulings: List<Ruling>, out: MutableList<ConvRun>) {
+    private fun runs(line: Line, rulings: List<Ruling>, out: MutableList<ConvRun>, rtl: Boolean = false) {
+        val from = out.size
         // An underline: a thin line just below the baseline, no longer than the text (a cell's border isn't one).
         val underlines = rulings.filter {
             it.horizontal && it.y0 > line.baseline && it.y0 < line.baseline + line.size * 0.3 && it.width < line.size * 0.2 &&
@@ -441,7 +443,7 @@ internal object PdfLayout {
         fun flush() {
             style?.let { s ->
                 val fit = if (faceWidth > 0) pdfWidth / faceWidth else 1.0
-                val r = if ((s.font in STANDARD || s.font in FULL_EM) && faceWidth > 0 && fit in 0.6..1.4) ConvRun(s.text, s.font, s.size, s.bold, s.italic, s.underline, s.color, s.script, s.field, s.spacing, Math.round(fit * 100).toInt(), s.mono, s.serif) else s
+                val r = if ((s.font in STANDARD || s.font in FULL_EM) && faceWidth > 0 && fit in 0.6..1.4) ConvRun(s.text, s.font, s.size, s.bold, s.italic, s.underline, s.color, s.script, s.field, s.spacing, Math.round(fit * 100).toInt(), s.mono, s.serif, s.rtl, s.csFont) else s
                 if (sb.isNotEmpty()) out += r.copyText(sb.toString())
             }
             sb.clear(); pdfWidth = 0.0; faceWidth = 0.0
@@ -458,8 +460,10 @@ internal object PdfLayout {
             val size = if (script != 0) line.size else Math.round(c.size * 2) / 2.0
             // Sizes go in half points: the width they lose or gain is scaled back, with the PDF's own scaling.
             val scale = if (script != 0) 100 else Math.round(c.hScale * c.size / size * 100).toInt().coerceIn(50, 200)
+            // Complex scripts (Arabic, Hebrew, Thai, Indic) in the PDF's own font: the standard faces put in for Latin may lack them.
+            val cs = if (c.text.isNotEmpty() && isComplex(c.text[0]) && c.font.family.isNotEmpty()) c.font.family else null
             val s = ConvRun("", c.substitute ?: c.font.family, size, c.font.bold, c.font.italic || c.slanted, under, c.color and 0xFFFFFF or (0xFF shl 24), script,
-                spacing = Math.round(c.tracking * 20) / 20.0, scale = scale, mono = c.font.monospace, serif = c.font.serif)
+                spacing = Math.round(c.tracking * 20) / 20.0, scale = scale, mono = c.font.monospace, serif = c.font.serif, csFont = cs)
             val p = prev
             if (p != null && sb.isNotEmpty() && sb.last() != ' ') {
                 val gap = c.x - (p.x + p.width)
@@ -478,10 +482,20 @@ internal object PdfLayout {
             prev = c
         }
         flush()
+        // Arabic and Hebrew were read as drawn, left to right: put in the order they're read.
+        val mine = out.subList(from, out.size)
+        if (mine.any { PdfScripts.hasRtl(it.text) }) {
+            val drawn = mine.toList()
+            mine.clear()
+            for ((t, i, odd) in PdfScripts.logical(drawn.map { it.text }, rtl)) out += drawn[i].copyText(t, rtl = odd || PdfScripts.hasRtl(t))
+        }
     }
 
+    /** Hebrew, Arabic, Syriac, Thaana, the Indic scripts, Thai, Lao, Tibetan, Myanmar, Khmer: set in a word processor's complex-script font. */
+    private fun isComplex(ch: Char) = ch in '\u0590'..'\u08FF' || ch in '\u0900'..'\u109F' || ch in '\u1780'..'\u17FF' || ch in '\uFB1D'..'\uFDFF' || ch in '\uFE70'..'\uFEFF'
+
     private fun same(a: ConvRun, b: ConvRun) = a.font == b.font && a.size == b.size && a.bold == b.bold && a.italic == b.italic &&
-        a.underline == b.underline && a.color == b.color && a.script == b.script && a.spacing == b.spacing && a.scale == b.scale
+        a.underline == b.underline && a.color == b.color && a.script == b.script && a.spacing == b.spacing && a.scale == b.scale && a.csFont == b.csFont
 
     /**
      * Letter spacing, per font and size on the page: how much further on than its width
@@ -751,9 +765,23 @@ internal object PdfLayout {
                     word += c
                 }
                 val firstWord = if (word.isEmpty()) size else word.last().x + word.last().width - word.first().x
-                val shortPrev = wrapRight - prev.last().x1 > firstWord + size * 0.6 && prev.last().x1 < blockRight - size * 0.5 ||
+                // Right to left, the same on the other side: a line starts at the right and ends short at the left.
+                val rtl = rowRtl(row) && rowRtl(prev)
+                val rtlWord = if (!rtl) 0.0 else {
+                    val w = ArrayList<PdfChar>()
+                    for (c in row.last().chars.asReversed()) {
+                        if (c.isSpace || c.text.isBlank()) break
+                        val n = w.lastOrNull()
+                        if (n != null && n.x - (c.x + c.width) > c.size * 0.2) break
+                        w += c
+                    }
+                    if (w.isEmpty()) size else w.first().x + w.first().width - w.last().x
+                }
+                val shortPrev = if (rtl) prev.first().x0 - colLeft > rtlWord + size * 0.6 && prev.first().x0 > blockLeft + size * 0.5 || prev.first().x0 > blockLeft + size * 4
+                    else wrapRight - prev.last().x1 > firstWord + size * 0.6 && prev.last().x1 < blockRight - size * 0.5 ||
                     prev.last().x1 < blockRight - size * 4
-                val indented = first.x0 > blockLeft + size * 0.8 && pf.x0 <= blockLeft + size * 0.3
+                val indented = if (rtl) row.last().x1 < blockRight - size * 0.8 && prev.last().x1 >= blockRight - size * 0.3
+                    else first.x0 > blockLeft + size * 0.8 && pf.x0 <= blockLeft + size * 0.3
                 val bullet = BULLET.containsMatchIn(row.joinToString(" ") { spaced(it) })
                 // Code doesn't wrap: each line of a monospaced listing is its own.
                 val code = first.chars.first().font.monospace && pf.chars.first().font.monospace
@@ -769,7 +797,10 @@ internal object PdfLayout {
             val runs = ArrayList<ConvRun>()
             val tabs = ArrayList<Double>()
             val rightTabs = ArrayList<Double>()
-            for ((k, row) in g.withIndex()) {
+            val rtl = PdfScripts.mostlyRtl(g.joinToString("") { r -> r.joinToString("") { it.text } })
+            for ((k, row0) in g.withIndex()) {
+                // Right to left, the pieces of a line are read from the right.
+                val row = if (rtl) row0.asReversed() else row0
                 if (k > 0) {
                     // Lines of one paragraph join with a space (a hyphen at a line's end joins the word).
                     val last = runs.lastOrNull()
@@ -788,11 +819,14 @@ internal object PdfLayout {
                         // A wide gap mid-line: a tab.
                         val last = runs.lastOrNull()
                         if (last != null) runs[runs.size - 1] = last.copyText(last.text.trimEnd() + "\t")
-                        // The last piece ending at the column's edge is right-aligned there.
-                        if (j == row.size - 1 && piece.x1 > colRight - piece.size * 0.5) rightTabs += min(piece.x1, colRight) - colLeft
+                        // The last piece ending at the column's edge is right-aligned there (at its end, the left, right to left).
+                        if (rtl) {
+                            if (j == row.size - 1 && piece.x0 < colLeft + piece.size * 0.5) rightTabs += colRight - max(piece.x0, colLeft)
+                            else tabs += colRight - piece.x1
+                        } else if (j == row.size - 1 && piece.x1 > colRight - piece.size * 0.5) rightTabs += min(piece.x1, colRight) - colLeft
                         else tabs += piece.x0 - colLeft
                     }
-                    runs(piece, rulings, runs)
+                    runs(piece, rulings, runs, rtl)
                 }
             }
             val firstRow = g.first(); val first = firstRow.first()
@@ -805,7 +839,7 @@ internal object PdfLayout {
             val lefts = g.map { start(it.first()) }
             val colW = colRight - colLeft
             val center = (lefts.first() + rights.first()) / 2
-            val align = when {
+            val align = if (rtl) rtlAlign(g, colLeft, colRight) else when {
                 g.size == 1 && abs(center - (colLeft + colRight) / 2) < first.size * 1.5 && lefts.first() - colLeft > first.size * 2 -> ConvAlign.CENTER
                 g.size == 1 && colRight - rights.first() < first.size * 1.0 && lefts.first() - colLeft > colW * 0.3 -> ConvAlign.RIGHT
                 g.size > 1 && g.all { r -> abs((r.first().x0 + r.last().x1) / 2 - center) < first.size } && lefts.distinct().size > 1 && lefts.first() - colLeft > first.size * 2 -> ConvAlign.CENTER
@@ -830,7 +864,21 @@ internal object PdfLayout {
             val spaceBefore = prevBottom?.let { (boxTop - it).coerceAtLeast(0.0) } ?: 0.0
             // Shading starts at the indent: a shaded line indented in its box starts at the box, its text a first-line indent in.
             val shadeLeft = shade?.let { it.x - colLeft }?.takeIf { g.size == 1 && it < left && align == ConvAlign.LEFT }
-            val para = ConvParagraph(
+            // Right to left, the indents are from the right: the paragraph's start.
+            val rtlStart = if (rtl) (if (others.isNotEmpty()) others.minOf { colRight - it.last().x1 } else colRight - firstRow.last().x1) else 0.0
+            val para = if (rtl) ConvParagraph(
+                runs.filter { it.text.isNotEmpty() }.let { trimEnd(it) },
+                align,
+                leftIndent = if (align == ConvAlign.CENTER || align == ConvAlign.RIGHT) 0.0 else rtlStart.coerceIn(0.0, colW * 0.5),
+                rightIndent = if (align == ConvAlign.RIGHT) (g.minOf { it.first().x0 } - colLeft).coerceIn(0.0, colW * 0.5) else 0.0,
+                firstLine = if (align == ConvAlign.CENTER || align == ConvAlign.RIGHT) 0.0 else (colRight - firstRow.last().x1) - rtlStart,
+                spaceBefore = spaceBefore,
+                lineHeight = box,
+                tabs = tabs.map { Math.round(it * 2) / 2.0 }.distinct().sorted(),
+                shading = shade?.color,
+                rightTabs = rightTabs.map { Math.round(it * 2) / 2.0 }.distinct().sorted(),
+                rtl = true
+            ) else ConvParagraph(
                 runs.filter { it.text.isNotEmpty() }.let { trimEnd(it) },
                 align,
                 // A centered or right-aligned paragraph is placed by its alignment, not an indent.
@@ -856,7 +904,27 @@ internal object PdfLayout {
         return runs.dropLast(1) + last.copyText(last.text.trimEnd())
     }
 
-    private fun ConvRun.copyText(t: String) = ConvRun(t, font, size, bold, italic, underline, color, script, field, spacing, scale, mono, serif)
+    private fun rowRtl(row: List<Line>) = PdfScripts.mostlyRtl(row.joinToString("") { it.text })
+
+    /**
+     * A right-to-left paragraph's alignment, by its start and end: [ConvAlign.LEFT] is flush
+     * at the right (its start), [ConvAlign.RIGHT] flush at the left, as a word processor takes
+     * left and right in such a paragraph.
+     */
+    private fun rtlAlign(g: List<List<Line>>, colLeft: Double, colRight: Double): ConvAlign {
+        val size = g.first().first().size
+        val lefts = g.map { it.first().x0 }; val rights = g.map { it.last().x1 }
+        val center = (lefts.first() + rights.first()) / 2
+        return when {
+            g.size == 1 && abs(center - (colLeft + colRight) / 2) < size * 1.5 && colRight - rights.first() > size * 2 -> ConvAlign.CENTER
+            g.size == 1 && lefts.first() - colLeft < size && colRight - rights.first() > (colRight - colLeft) * 0.3 -> ConvAlign.RIGHT
+            g.size > 1 && g.all { r -> abs((r.first().x0 + r.last().x1) / 2 - center) < size } && rights.distinct().size > 1 && colRight - rights.first() > size * 2 -> ConvAlign.CENTER
+            g.size > 2 && lefts.dropLast(1).let { ls -> ls.max() - ls.min() < size * 0.5 } -> ConvAlign.JUSTIFY
+            else -> ConvAlign.LEFT
+        }
+    }
+
+    private fun ConvRun.copyText(t: String, rtl: Boolean = this.rtl) = ConvRun(t, font, size, bold, italic, underline, color, script, field, spacing, scale, mono, serif, rtl, csFont)
 
     // ---- tables -----------------------------------------------------------------
 
