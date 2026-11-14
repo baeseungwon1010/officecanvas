@@ -969,7 +969,11 @@ internal object PdfLayout {
     }
 
     /** A ruled table found on the page: its grid lines and what falls in it. */
-    class TableGrid(val xs: List<Double>, val ys: List<Double>, val hs: List<Ruling>, val vs: List<Ruling>, val fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect>) {
+    class TableGrid(
+        val xs: List<Double>, val ys: List<Double>, val hs: List<Ruling>, val vs: List<Ruling>, val fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect>,
+        /** How far from each grid line a ruling may lie and still be on it (wider where two lines were made one). */
+        val xTol: List<Double> = xs.map { 1.5 }, val yTol: List<Double> = ys.map { 1.5 }
+    ) {
         val x0 = xs.first(); val x1 = xs.last(); val y0 = ys.first(); val y1 = ys.last()
         val lines = ArrayList<Line>()
         /** Tables inside this one's cells. */
@@ -983,9 +987,9 @@ internal object PdfLayout {
             val nr = ys.size - 1; val nc = xs.size - 1
             // The rulings on each grid line, and the lines in each grid cell (a line on a
             // cell edge is in both cells), found once rather than for every cell.
-            val vAt = xs.map { x -> vs.filter { abs(it.x0 - x) < 1.5 } }
+            val vAt = xs.mapIndexed { k, x -> vs.filter { abs(it.x0 - x) < xTol[k] } }
             val hsByY = hs.withIndex().sortedBy { it.value.y0 }
-            val hAt = ys.map { y -> near(hsByY, y) }
+            val hAt = ys.mapIndexed { k, y -> near(hsByY, y, yTol[k]) }
             val inCell = HashMap<Int, MutableList<Int>>()
             for ((i, l) in lines.withIndex()) {
                 val cx = (l.x0 + l.x1) / 2; val cy = l.baseline - l.size * 0.3
@@ -1044,13 +1048,13 @@ internal object PdfLayout {
             return ConvTable(x0 - colLeft, xs.zipWithNext { a, b -> b - a }, ys.zipWithNext { a, b -> b - a }, out, spaceBefore)
         }
 
-        /** Rulings within 1.5 of [y], in their order in [hs]; [sorted] is hs's indices by y. */
-        private fun near(sorted: List<IndexedValue<Ruling>>, y: Double): List<Ruling> {
+        /** Rulings within [tol] of [y], in their order in [hs]; [sorted] is hs's indices by y. */
+        private fun near(sorted: List<IndexedValue<Ruling>>, y: Double, tol: Double): List<Ruling> {
             var lo = 0; var hi = sorted.size
-            while (lo < hi) { val m = (lo + hi) ushr 1; if (sorted[m].value.y0 <= y - 1.5) lo = m + 1 else hi = m }
+            while (lo < hi) { val m = (lo + hi) ushr 1; if (sorted[m].value.y0 <= y - tol) lo = m + 1 else hi = m }
             val out = ArrayList<IndexedValue<Ruling>>()
             var i = lo
-            while (i < sorted.size && sorted[i].value.y0 < y + 1.5) { if (abs(sorted[i].value.y0 - y) < 1.5) out += sorted[i]; i++ }
+            while (i < sorted.size && sorted[i].value.y0 < y + tol) { if (abs(sorted[i].value.y0 - y) < tol) out += sorted[i]; i++ }
             return out.sortedBy { it.index }.map { it.value }
         }
 
@@ -1087,14 +1091,22 @@ internal object PdfLayout {
                 val a = find(i); val b = find(hs.size + j); if (a != b) parent[a] = b
             }
         }
+        val boxed = joinCellBoxes(hs, vs, ::find) { a, b -> parent[a] = b }
         val groups = all.indices.groupBy { find(it) }
         val out = ArrayList<TableGrid>()
         for ((_, members) in groups) {
             val gh = members.filter { it < hs.size }.map { hs[it] }
             val gv = members.filter { it >= hs.size }.map { vs[it - hs.size] }
             if (gh.size < 2 || gv.size < 2) continue
-            val xs = cluster(gv.map { it.x0 } + listOf(gh.minOf { it.x0 }, gh.maxOf { it.x1 }))
-            val ys = cluster(gh.map { it.y0 } + listOf(gv.minOf { it.y0 }, gv.maxOf { it.y1 }))
+            var xs = cluster(gv.map { it.x0 } + listOf(gh.minOf { it.x0 }, gh.maxOf { it.x1 }))
+            var ys = cluster(gh.map { it.y0 } + listOf(gv.minOf { it.y0 }, gv.maxOf { it.y1 }))
+            var xTol = xs.map { 1.5 }; var yTol = ys.map { 1.5 }
+            // Cell boxes: the spaces between them closed up.
+            if (members.any { it in boxed }) {
+                val near = linesIn(xs.first(), xs.last(), ys.first(), ys.last())
+                closeGaps(xs, near.map { (it.x0 + it.x1) / 2 }).let { (v, t) -> xs = v; xTol = t }
+                closeGaps(ys, near.map { it.baseline - it.size * 0.3 }).let { (v, t) -> ys = v; yTol = t }
+            }
             if (xs.size < 2 || ys.size < 2) continue
             val width = xs.last() - xs.first(); val height = ys.last() - ys.first()
             if (width < 20 || height < 8) continue
@@ -1112,7 +1124,7 @@ internal object PdfLayout {
                 }.toSet().size
                 if (used * 10 < cells) continue
             }
-            val grid = TableGrid(xs, ys, gh, gv, content.rects)
+            val grid = TableGrid(xs, ys, gh, gv, content.rects, xTol, yTol)
             grid.lines += inside
             out += grid
         }
@@ -1135,6 +1147,72 @@ internal object PdfLayout {
         val taken = HashSet<Line>().also { s -> for (t in found) for (n in t.nested()) s += n.lines }
         return found + streamTables(lines.filter { it !in taken }, hs, content)
     }
+
+    /**
+     * A table drawn as a box round each cell, the boxes a little apart (an HTML table's
+     * cell spacing): the boxes don't cross, so each would be a table of its own. A box
+     * (two rulings across and two down, closed) joins the box beside it when their facing
+     * sides, within [CELL_SPACING] of each other, run alongside each other.
+     */
+    private fun joinCellBoxes(hs: List<Ruling>, vs: List<Ruling>, find: (Int) -> Int, union: (Int, Int) -> Unit): Set<Int> {
+        val joined = HashSet<Int>()
+        val members = (hs.indices + vs.indices.map { hs.size + it }).groupBy(find)
+        // Rulings by position, to find those alongside a side quickly.
+        val hByY = hs.indices.sortedBy { hs[it].y0 }; val hY = DoubleArray(hByY.size) { hs[hByY[it]].y0 }
+        val vByX = vs.indices.sortedBy { vs[it].x0 }; val vX = DoubleArray(vByX.size) { vs[vByX[it]].x0 }
+        fun from(keys: DoubleArray, k: Double): Int { var lo = 0; var hi = keys.size; while (lo < hi) { val m = (lo + hi) ushr 1; if (keys[m] < k) lo = m + 1 else hi = m }; return lo }
+        fun overlap(a0: Double, a1: Double, b0: Double, b1: Double) = min(a1, b1) - max(a0, b0)
+        // A neighbour's facing side starts and ends with this one, as cells in a row (or a
+        // column) do. A frame round the whole table doesn't, nor does a box round this box.
+        fun sameSpan(a0: Double, a1: Double, b0: Double, b1: Double) = abs(a0 - b0) <= 1.5 && abs(a1 - b1) <= 1.5
+        for ((root, ms) in members) {
+            if (ms.size != 4) continue
+            val bh = ms.filter { it < hs.size }.map { hs[it] }; val bv = ms.filter { it >= hs.size }.map { vs[it - hs.size] }
+            if (bh.size != 2 || bv.size != 2) continue
+            val x0 = bv.minOf { it.x0 }; val x1 = bv.maxOf { it.x0 }; val y0 = bh.minOf { it.y0 }; val y1 = bh.maxOf { it.y0 }
+            if (x1 - x0 < 4 || y1 - y0 < 4) continue
+            // Closed: each side runs (nearly) the box's length.
+            if (bh.any { overlap(it.x0, it.x1, x0, x1) < (x1 - x0) * 0.9 } || bv.any { overlap(it.y0, it.y1, y0, y1) < (y1 - y0) * 0.9 }) continue
+            fun join(other: Int) { val a = find(root); val b = find(other); if (a != b) union(a, b); joined += ms }
+            // Sides down: rulings down a little left of the left side or right of the right one.
+            for ((x, dir) in listOf(x0 to -1, x1 to 1)) {
+                var k = from(vX, x - CELL_SPACING)
+                while (k < vX.size && vX[k] <= x + CELL_SPACING) {
+                    val v = vs[vByX[k]]
+                    if ((v.x0 - x) * dir > 0.3 && sameSpan(v.y0, v.y1, y0, y1)) join(hs.size + vByX[k])
+                    k++
+                }
+            }
+            for ((y, dir) in listOf(y0 to -1, y1 to 1)) {
+                var k = from(hY, y - CELL_SPACING)
+                while (k < hY.size && hY[k] <= y + CELL_SPACING) {
+                    val h = hs[hByY[k]]
+                    if ((h.y0 - y) * dir > 0.3 && sameSpan(h.x0, h.x1, x0, x1)) join(hByY[k])
+                    k++
+                }
+            }
+        }
+        return joined
+    }
+
+    /**
+     * Grid lines [v] with each gap narrower than [CELL_SPACING] that holds none of
+     * [centers] made one line in its middle: the space between two cell boxes is no
+     * row or column. With how far from each line its rulings may lie.
+     */
+    private fun closeGaps(v: List<Double>, centers: List<Double>): Pair<List<Double>, List<Double>> {
+        val out = ArrayList<Double>(); val tol = ArrayList<Double>()
+        var i = 0
+        while (i < v.size) {
+            if (i + 1 < v.size && v[i + 1] - v[i] < CELL_SPACING && centers.none { it > v[i] && it < v[i + 1] }) {
+                out += (v[i] + v[i + 1]) / 2; tol += (v[i + 1] - v[i]) / 2 + 1.5; i += 2
+            } else { out += v[i]; tol += 1.5; i++ }
+        }
+        return out to tol
+    }
+
+    /** Most space between the boxes of a table drawn a box a cell. */
+    private const val CELL_SPACING = 4.0
 
     /**
      * Tables with no rules down and at most a rule or two across (one under the
