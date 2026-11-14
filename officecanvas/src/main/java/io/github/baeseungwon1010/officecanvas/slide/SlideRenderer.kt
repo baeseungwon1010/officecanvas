@@ -3,7 +3,6 @@ package io.github.baeseungwon1010.officecanvas.slide
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -341,7 +340,12 @@ internal object SlideRenderer {
             this.color = color
             style = Paint.Style.STROKE
             strokeWidth = width
-            if (shape.dashed) pathEffect = DashPathEffect(floatArrayOf(width * 4f, width * 3f), 0f)
+            if (shape.dashed) {
+                val r = shape.box.toRectF(scale)
+                val length = shape.outline?.let { DeviceScale.length(outlinePath(it, r)) }
+                    ?: if (shape.geometry == "line") Math.hypot(r.width().toDouble(), r.height().toDouble()).toFloat() else 2 * (Math.abs(r.width()) + Math.abs(r.height()))
+                pathEffect = DeviceScale.dashes(floatArrayOf(width * 4f, width * 3f), length)
+            }
         }
     }
 

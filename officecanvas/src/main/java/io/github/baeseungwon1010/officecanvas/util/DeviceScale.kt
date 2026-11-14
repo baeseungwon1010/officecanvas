@@ -31,6 +31,29 @@ internal object DeviceScale {
     @Suppress("DEPRECATION")
     fun outside(canvas: Canvas, bounds: RectF): Boolean = canvas.quickReject(bounds, Canvas.EdgeType.AA)
 
+    /** Most dashes a line is drawn with; a pattern that would need more is drawn solid. */
+    const val MAX_DASHES = 20_000
+
+    /**
+     * A dash pattern of [intervals] along [length] canvas units, or null (draw it solid)
+     * when that would be more than [MAX_DASHES] dashes: a hairline dashed along a long
+     * path, or a crafted pattern, would otherwise cost one stroke per dash.
+     */
+    fun dashes(intervals: FloatArray, length: Float): android.graphics.PathEffect? {
+        val period = intervals.sum()
+        if (!(period > 0f) || !length.isFinite() || length / period > MAX_DASHES) return null
+        return android.graphics.DashPathEffect(intervals, 0f)
+    }
+
+    /** The length of [path]'s outline, all its contours. */
+    fun length(path: android.graphics.Path): Float {
+        val m = android.graphics.PathMeasure(path, false)
+        var total = 0f
+        var contours = 0
+        do { total += m.length } while (m.nextContour() && ++contours < 100_000)
+        return total
+    }
+
     /** [r] grown to cover itself turned any amount about its centre. */
     fun anyTurn(r: RectF): RectF {
         val half = sqrt(r.width() * r.width() + r.height() * r.height()) / 2f

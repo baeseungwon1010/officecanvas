@@ -1,7 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.metafile
 
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import io.github.baeseungwon1010.officecanvas.util.DeviceScale
@@ -349,11 +348,13 @@ internal object EmfRenderer {
                 strokeWidth = width.coerceAtLeast(0.75f * px)
                 strokeJoin = Paint.Join.ROUND
                 strokeCap = Paint.Cap.ROUND
-                when (pen.style and 0xF) {
-                    PS_DASH -> pathEffect = DashPathEffect(floatArrayOf(width * 4, width * 2), 0f)
-                    PS_DOT -> pathEffect = DashPathEffect(floatArrayOf(width, width * 2), 0f)
-                    PS_DASHDOT, PS_DASHDOTDOT -> pathEffect = DashPathEffect(floatArrayOf(width * 4, width * 2, width, width * 2), 0f)
+                val pattern = when (pen.style and 0xF) {
+                    PS_DASH -> floatArrayOf(width * 4, width * 2)
+                    PS_DOT -> floatArrayOf(width, width * 2)
+                    PS_DASHDOT, PS_DASHDOTDOT -> floatArrayOf(width * 4, width * 2, width, width * 2)
+                    else -> null
                 }
+                if (pattern != null) pathEffect = DeviceScale.dashes(pattern, DeviceScale.length(t))
             }
             canvas.drawPath(t, paint)
         }
