@@ -134,7 +134,7 @@ internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : 
 
     private fun paraPr(p: ConvParagraph, pageBreak: Boolean): Int {
         val align = when (p.align) { ConvAlign.CENTER -> "CENTER"; ConvAlign.RIGHT -> "RIGHT"; ConvAlign.JUSTIFY -> "JUSTIFY"; ConvAlign.LEFT -> "LEFT" }
-        val size = p.runs.maxOfOrNull { it.size } ?: 10.0
+        val size = p.textSize
         // Hangul's line spacing is a percent of the text size.
         // The PDF's line pitch, fixed (a one-line paragraph without one: about single spacing, not Hangul's default 160 %).
         val spacing = p.lineHeight?.let { "FIXED:" + hu(it.coerceIn(size * 0.8, size * 6)) } ?: "PERCENT:130"

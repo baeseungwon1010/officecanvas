@@ -54,6 +54,10 @@ internal class ConvParagraph(
 ) : ConvBlock() {
     val text: String get() = runs.joinToString("") { it.text }
 
+    /** The size most of the text is set in: what the line pitch is held to (one outsize initial letter doesn't count). */
+    val textSize: Double get() = runs.filter { it.text.isNotBlank() }.groupBy { it.size }.maxByOrNull { (_, rs) -> rs.sumOf { it.text.length } }?.key
+        ?: runs.maxOfOrNull { it.size } ?: 10.0
+
     fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs, rtl)
 }
 

@@ -128,7 +128,7 @@ internal class HwpWriter(private val out: OutputStream, private val defaultFont:
             }
         }
         t.char('\r')
-        paraRecords(into, level, paraShape(p), t, breakBefore, secd, p.runs.maxOfOrNull { it.size } ?: 10.0, p.lineHeight)
+        paraRecords(into, level, paraShape(p), t, breakBefore, secd, p.textSize, p.lineHeight)
         for (c in children) c(into, level + 1)
     }
 
@@ -295,7 +295,7 @@ internal class HwpWriter(private val out: OutputStream, private val defaultFont:
 
     private fun paraShape(p: ConvParagraph): Int {
         val align = when (p.align) { ConvAlign.JUSTIFY -> 0; ConvAlign.LEFT -> 1; ConvAlign.RIGHT -> 2; ConvAlign.CENTER -> 3 }
-        val size = p.runs.maxOfOrNull { it.size } ?: 10.0
+        val size = p.textSize
         val percent = p.lineHeight?.let { (it / size * 100).roundToLong().coerceIn(80, 400) } ?: 130
         val fill = p.shading?.let { borderFill(null, null, null, null, it) } ?: 1
         val key = "$align|${hu(p.leftIndent)}|${hu(p.rightIndent)}|${hu(p.firstLine)}|${hu(p.spaceBefore)}|$percent|${tabDef(p.tabs, p.rightTabs)}|$fill"

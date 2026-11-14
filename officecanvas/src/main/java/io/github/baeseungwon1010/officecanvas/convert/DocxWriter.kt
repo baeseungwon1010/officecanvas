@@ -182,7 +182,7 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
         // Right to left: the indents and the alignment go by start (the right) and end.
         if (p.rtl) body.append("<w:bidi/>")
         body.append("<w:spacing w:before=\"${tw(p.spaceBefore)}\" w:after=\"0\"")
-        val size = p.runs.maxOfOrNull { it.size } ?: 10.0
+        val size = p.textSize
         val font = p.runs.firstOrNull()?.font ?: defaultFont
         // The PDF's own line pitch, exactly: the fonts Word sets the text in (a
         // Korean fallback is often much taller than the PDF's) don't spread it out.
