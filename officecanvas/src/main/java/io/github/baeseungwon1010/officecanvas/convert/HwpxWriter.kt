@@ -272,7 +272,7 @@ internal class HwpxWriter(out: OutputStream, private val defaultFont: String) : 
 
     private fun headerFooter(kind: String, paras: List<ConvParagraph>, width: Long, height: Long): String {
         val sb = StringBuilder()
-        for (p in paras) paragraph(ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs), into = sb)
+        for (p in paras) paragraph(ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl), into = sb)
         return "<hp:ctrl><hp:$kind id=\"${objectId++}\" applyPageType=\"BOTH\"><hp:subList id=\"\" textDirection=\"HORIZONTAL\" lineWrap=\"BREAK\" vertAlign=\"${if (kind == "header") "TOP" else "BOTTOM"}\" linkListIDRef=\"0\" linkListNextIDRef=\"0\" textWidth=\"$width\" textHeight=\"$height\" hasTextRef=\"0\" hasNumRef=\"0\">$sb</hp:subList></hp:$kind></hp:ctrl>"
     }
 

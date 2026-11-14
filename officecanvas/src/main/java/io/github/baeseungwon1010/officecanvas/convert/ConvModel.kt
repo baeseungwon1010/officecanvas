@@ -45,11 +45,16 @@ internal class ConvParagraph(
     /** A color filling the paragraph's box (a bar behind a heading, a band behind a formula). */
     val shading: Int? = null,
     /** Right tab stops (the text after the tab ends there), from the column's left edge. */
-    val rightTabs: List<Double> = emptyList()
+    val rightTabs: List<Double> = emptyList(),
+    /**
+     * Read right to left (Arabic, Hebrew): [align], the indents and the tab stops then go by its
+     * start and end, the right and the left, as a word processor takes them in such a paragraph.
+     */
+    val rtl: Boolean = false
 ) : ConvBlock() {
     val text: String get() = runs.joinToString("") { it.text }
 
-    fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs)
+    fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs, rtl)
 }
 
 internal class ConvRun(
@@ -69,7 +74,11 @@ internal class ConvRun(
     val scale: Int = 100,
     /** What the font is like, for a reader without it to pick a like one. */
     val mono: Boolean = false,
-    val serif: Boolean = false
+    val serif: Boolean = false,
+    /** Right-to-left text (in reading order). */
+    val rtl: Boolean = false,
+    /** The font for complex scripts (Arabic, Hebrew, Thai, Indic), when it isn't [font]. */
+    val csFont: String? = null
 )
 
 internal class ConvBorder(val width: Double, val color: Int)

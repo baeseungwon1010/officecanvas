@@ -195,7 +195,7 @@ internal class HwpWriter(private val out: OutputStream, private val defaultFont:
         list.u32(bodyWidth().toInt()); list.u32(hu(maxOf(if (kind == "head") (section?.marginTop ?: 0.0) - headerTop else (section?.marginBottom ?: 0.0) - footerBottom, 10.0)).toInt())
         list.u8(0); list.u8(0); list.zeros(16)
         r.add(LIST_HEADER, level + 1, list.bytes())
-        for (p in paras) paragraph(r, level + 1, ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs))
+        for (p in paras) paragraph(r, level + 1, ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl))
     }
 
     private fun autoNumber(r: Records, level: Int) {

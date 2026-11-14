@@ -171,12 +171,16 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
             body.append("<w:framePr w:w=\"${tw((f[2] - f[0]).coerceAtLeast(2.0))}\" w:h=\"${tw((f[3] - f[1]).coerceAtLeast(1.0))}\" w:hRule=\"atLeast\" ")
             body.append("w:x=\"${tw(f[0].coerceAtLeast(0.0))}\" w:y=\"${tw(f[1].coerceAtLeast(0.0))}\" w:hAnchor=\"page\" w:vAnchor=\"page\" w:wrap=\"around\"/>")
         }
+        // (In the schema's order: shading, tabs, direction, spacing, indents, alignment.)
+        p.shading?.let { body.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"${hex(it)}\"/>") }
         if (p.tabs.isNotEmpty() || p.rightTabs.isNotEmpty()) {
             body.append("<w:tabs>")
             for ((t, right) in (p.tabs.map { it to false } + p.rightTabs.map { it to true }).sortedBy { it.first }.take(30))
                 body.append("<w:tab w:val=\"${if (right) "right" else "left"}\" w:pos=\"${tw(t)}\"/>")
             body.append("</w:tabs>")
         }
+        // Right to left: the indents and the alignment go by start (the right) and end.
+        if (p.rtl) body.append("<w:bidi/>")
         body.append("<w:spacing w:before=\"${tw(p.spaceBefore)}\" w:after=\"0\"")
         val size = p.runs.maxOfOrNull { it.size } ?: 10.0
         val font = p.runs.firstOrNull()?.font ?: defaultFont
@@ -186,7 +190,6 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
             body.append(" w:line=\"${tw(pitch.coerceIn(size * 0.8, size * 6))}\" w:lineRule=\"exact\"")
         } ?: body.append(" w:line=\"240\" w:lineRule=\"auto\"")
         body.append("/>")
-        p.shading?.let { body.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"${hex(it)}\"/>") }
         val left = tw(p.leftIndent); val first = tw(p.firstLine)
         body.append("<w:ind w:left=\"$left\" w:right=\"${tw(p.rightIndent)}\" ")
         body.append(if (first >= 0) "w:firstLine=\"$first\"/>" else "w:hanging=\"${-first}\"/>")
@@ -207,7 +210,9 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
     private fun rPr(r: ConvRun): String {
         if (r.font.isNotBlank()) fontKinds.putIfAbsent(r.font, r.mono to r.serif)
         val f = esc(r.font.ifBlank { defaultFont })
-        val sb = StringBuilder("<w:rFonts w:ascii=\"$f\" w:hAnsi=\"$f\" w:eastAsia=\"$f\" w:cs=\"$f\"/>")
+        // Complex scripts in their own font where the run has one.
+        val cs = r.csFont?.takeIf { it.isNotBlank() }?.let { fontKinds.putIfAbsent(it, r.mono to r.serif); esc(it) } ?: f
+        val sb = StringBuilder("<w:rFonts w:ascii=\"$f\" w:hAnsi=\"$f\" w:eastAsia=\"$f\" w:cs=\"$cs\"/>")
         if (r.bold) sb.append("<w:b/><w:bCs/>")
         if (r.italic) sb.append("<w:i/><w:iCs/>")
         if (r.color and 0xFFFFFF != 0) sb.append("<w:color w:val=\"${hex(r.color)}\"/>")
@@ -218,6 +223,7 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
         sb.append("<w:sz w:val=\"$hp\"/><w:szCs w:val=\"$hp\"/>")
         if (r.underline) sb.append("<w:u w:val=\"single\"/>")
         if (r.script != 0) sb.append("<w:vertAlign w:val=\"${if (r.script > 0) "superscript" else "subscript"}\"/>")
+        if (r.rtl) sb.append("<w:rtl/>")
         return sb.toString()
     }
 
