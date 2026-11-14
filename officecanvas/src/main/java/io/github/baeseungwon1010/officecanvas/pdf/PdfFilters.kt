@@ -81,19 +81,21 @@ internal object PdfFilters {
             return out
         }
         val out = ByteArrayOutputStream(data.size)
-        var prev = ByteArray(rowLen)
+        // Rows hold only the bytes the data has: a row the parameters make 64 MB long
+        // costs what is there, not 64 MB (the row above is zeros past its end).
+        var prev = ByteArray(0)
         var i = 0
         while (i < data.size) {
             val type = data[i].toInt() and 0xFF
             i++
-            val cur = ByteArray(rowLen)
-            val n = minOf(rowLen, data.size - i)
+            val n = minOf(rowLen, data.size - i).coerceAtLeast(0)
+            val cur = ByteArray(n)
             System.arraycopy(data, i, cur, 0, n)
             i += rowLen
-            for (k in 0 until rowLen) {
+            for (k in 0 until n) {
                 val a = if (k >= bpp) cur[k - bpp].toInt() and 0xFF else 0
-                val b = prev[k].toInt() and 0xFF
-                val c = if (k >= bpp) prev[k - bpp].toInt() and 0xFF else 0
+                val b = if (k < prev.size) prev[k].toInt() and 0xFF else 0
+                val c = if (k >= bpp && k - bpp < prev.size) prev[k - bpp].toInt() and 0xFF else 0
                 val x = cur[k].toInt() and 0xFF
                 cur[k] = when (type) {
                     1 -> x + a
