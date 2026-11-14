@@ -99,6 +99,44 @@ internal object PdfImages {
         else -> null
     }
 
+    /**
+     * [b] as a JPEG file, or null when it isn't one: SOI, marker segments with lengths
+     * that fit, a frame header, and scans up to EOI. Anything after EOI is cut off (a
+     * file can carry another file there); data cut short ends where it ends, as
+     * viewers show such a picture.
+     */
+    internal fun jpeg(b: ByteArray): ByteArray? {
+        fun u8(i: Int) = b[i].toInt() and 0xFF
+        if (b.size < 4 || u8(0) != 0xFF || u8(1) != 0xD8) return null
+        var i = 2
+        var frame = false
+        while (i + 1 < b.size) {
+            if (u8(i) != 0xFF) return null
+            var m = u8(i + 1)
+            if (m == 0xFF) { i++; continue } // fill byte
+            when {
+                m == 0xD9 -> return if (frame) b.copyOf(i + 2) else null
+                m in 0xD0..0xD7 || m == 0x01 -> { i += 2; continue }
+            }
+            if (i + 3 >= b.size) return if (frame) b else null
+            val len = (u8(i + 2) shl 8) or u8(i + 3)
+            if (len < 2) return null
+            if (m in 0xC0..0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) frame = true
+            i += 2 + len
+            if (m != 0xDA) continue
+            if (!frame) return null
+            // Entropy-coded data: a 0xFF in it is followed by 0 or a restart marker.
+            while (i + 1 < b.size) {
+                if (u8(i) == 0xFF) {
+                    m = u8(i + 1)
+                    if (m != 0 && m !in 0xD0..0xD7 && m != 0xFF) break
+                }
+                i++
+            }
+        }
+        return if (frame) b else null
+    }
+
     private fun build(doc: PdfDocument, d: PdfDict, raw: ByteArray, codec: String?, parms: PdfDict?, fill: Int, smask: PdfStream?): Image? {
         var data = raw
         val w = (doc.num(d["Width"]) ?: return null).toInt()
@@ -109,6 +147,8 @@ internal object PdfImages {
         // draws it dark. Android's decoder always takes CMYK as inverted, so one that isn't stays.
         if (codec == "DCTDecode") {
             if (w.toLong() * h > MAX_JPEG_PIXELS) return null
+            // Copied into the output as it is, so it must be a JPEG, and no more than one.
+            data = jpeg(raw) ?: return null
             val inverted = doc.array(d["Decode"])?.items?.map { doc.num(it) }?.let { it.size == 8 && (0 until 4).all { k -> it[2 * k] == 1.0 && it[2 * k + 1] == 0.0 } } == true
             val cmyk = colorComponents(doc, d["ColorSpace"]) == 4
             // With a soft mask, the mask is applied (where it's clear the picture is, not black).
