@@ -60,7 +60,7 @@ internal object HwpxParser {
         val headerPath = manifest["header"] ?: manifest.entries.firstOrNull { it.key.contains("header") }?.value
         val header = headerPath?.let { zip.xml(it) }?.let { parseHeader(it) } ?: Header(emptyMap())
         // Paragraph numbers count on from one section to the next.
-        state.get().heads = ParaHead(header.numberings, header.bullets)
+        st.heads = ParaHead(header.numberings, header.bullets)
 
         val sectionPaths = spineIds.mapNotNull { manifest[it] }.ifEmpty {
             // Fall back to filename order if the spine is unreadable — same
@@ -97,7 +97,7 @@ internal object HwpxParser {
         val root = doc.documentElement
         val paragraphs = root.all(HP, "p")
         val secPr = paragraphs.firstOrNull()?.run(HP, "run")?.child(HP, "secPr")
-        secPr?.getAttribute("outlineShapeIDRef")?.toIntOrNull()?.let { state.get().outlineNumbering = it }
+        secPr?.getAttribute("outlineShapeIDRef")?.toIntOrNull()?.let { st.outlineNumbering = it }
         val geometry = secPr?.let {
             val pagePr = it.child(HP, "pagePr")
             var w = pagePr?.longOrNull("width"); var h = pagePr?.longOrNull("height")
@@ -117,7 +117,7 @@ internal object HwpxParser {
             } else null
         } ?: fallbackGeometry
 
-        state.get().apply {
+        st.apply {
             bodyXHu = geometry.bodyXHu; bodyYHu = geometry.bodyYHu
             bodyWidthHu = (geometry.widthHu - geometry.bodyXHu - geometry.rightHu).coerceAtLeast(1)
         }
@@ -135,15 +135,15 @@ internal object HwpxParser {
             val firstLineY = p.child(HP, "linesegarray")?.child(HP, "lineseg")?.longOrNull("vertpos")
             var startPage = flow.pageFor(firstLineY, forcedBreak)
             val elements = parseParagraphFlow(p, header, 0)
-            val noLine = elements.all { it in state.get().placedFloating }
+            val noLine = elements.all { it in st.placedFloating }
             if (noLine && firstLineY != null) {
                 flow.skipLine(firstLineY, forcedBreak)
                 startPage = flow.page
             }
             for ((k, el) in elements.withIndex()) {
-                flow.add(el, startsPage = k == 0 && forcedBreak && !noLine, startsLine = el in state.get().lineStarts,
-                    floating = el in state.get().placedFloating, takesLines = el in state.get().takingLines,
-                    movesWithText = el in state.get().fromParagraph)
+                flow.add(el, startsPage = k == 0 && forcedBreak && !noLine, startsLine = el in st.lineStarts,
+                    floating = el in st.placedFloating, takesLines = el in st.takingLines,
+                    movesWithText = el in st.fromParagraph)
                 if (k == 0 && !noLine) startPage = flow.page
             }
             // Header, footer and page number controls apply from the page their
@@ -162,7 +162,7 @@ internal object HwpxParser {
             }
         }
         // Page numbers run on through the sections.
-        val st = state.get()
+        val st = st
         return flow.finish().map { (index, elements) ->
             val number = decor.number(index, st.pageNumber).also { st.pageNumber = it }
             geometry to HwpxPage(geometry.widthHu, geometry.heightHu,
@@ -232,6 +232,7 @@ internal object HwpxParser {
     }
 
     private val state = ThreadLocal.withInitial { State() }
+    private val st: State get() = state.get()!!
 
     /** <hh:paraHead numFormat> values, in the order of Hangul's number shapes. */
     private val NUMBER_FORMATS = listOf(
@@ -253,7 +254,7 @@ internal object HwpxParser {
         val pos = owner.child(HP, "pos") ?: return this
         if (pos.getAttribute("treatAsChar") == "1") return this
         val takesLines = owner.getAttribute("textWrap") == "TOP_AND_BOTTOM"
-        state.get().floatingOf[this] = Floating(
+        st.floatingOf[this] = Floating(
             pos.getAttribute("vertRelTo"), pos.getAttribute("horzRelTo"), pos.long("vertOffset"), pos.long("horzOffset"),
             takesLines, takesLines && pos.getAttribute("flowWithText") == "1"
         )
@@ -263,7 +264,7 @@ internal object HwpxParser {
     /** An object at its line ([x], [y], [lineHeight]; [textFirstLine]: its
      *  paragraph's first, holding text), or by its offsets when it floats. */
     private fun place(obj: HwpxElement, x: Long, y: Long, textFirstLine: Boolean, lineHeight: Long): HwpxElement {
-        val s = state.get()
+        val s = st
         val f = s.floatingOf[obj] ?: return obj.at(x, y)
         val px = when (f.horzRel) { "PAPER" -> f.horzOffset - s.bodyXHu; "PAGE" -> f.horzOffset; else -> x + f.horzOffset }
         val py = when (f.vertRel) {
@@ -282,7 +283,7 @@ internal object HwpxParser {
      *  the paragraph's or page's width or height instead of HWPUNIT. */
     private fun sizeOf(owner: DomElement): Pair<Long, Long>? {
         val sz = owner.child(HP, "sz") ?: return null
-        val s = state.get()
+        val s = st
         fun dim(value: Long, rel: String, ref: Long) = if (rel.isBlank() || rel == "ABSOLUTE") value else value * ref / 10000
         val w = dim(sz.long("width"), sz.getAttribute("widthRelTo"), s.bodyWidthHu)
         val h = dim(sz.long("height"), sz.getAttribute("heightRelTo"), s.bodyWidthHu)
@@ -370,7 +371,7 @@ internal object HwpxParser {
     private fun parseParagraphFlow(p: DomElement, header: Header, depth: Int, firstInList: Boolean = false): List<HwpxElement> {
         // Its number or bullet, counted even when the paragraph turns out empty;
         // it goes in front of the paragraph's first piece of text.
-        val st = state.get()
+        val st = st
         var head = st.heads.next(header.headings[p.getAttribute("paraPrIDRef")], st.outlineNumbering)
         fun withHead(run: HwpxElement.TextRun): HwpxElement.TextRun =
             head?.let { (mark, gap) -> head = null; run.withHead(mark, gap) } ?: run
@@ -435,14 +436,14 @@ internal object HwpxParser {
             var runStart = start
             val lineFirst = out.size
             fun emit(el: HwpxElement) {
-                val st = state.get()
+                val st = st
                 if (el !in st.placedFloating && out.drop(lineFirst).all { it in st.placedFloating }) st.lineStarts += el
                 out += el
             }
             val hasText = text.substring(start, end).any { it != INLINE_OBJECT_MARKER && !it.isWhitespace() }
             // Objects set like characters in a line of text go in the line; the
             // rest (floating, or alone on their line) are placed on their own.
-            val st = state.get()
+            val st = st
             val inLine = if (hasText) (start until end).mapNotNull { o -> inlineAt[o]?.takeIf { it !in st.floatingOf }?.let { o to it } }.toMap() else emptyMap()
             for (offset in start until end) {
                 val obj = inlineAt[offset] ?: continue
@@ -566,7 +567,7 @@ internal object HwpxParser {
                 val shift = if (firstY != null && firstY < cursor) cursor - firstY else 0L
                 segs.lastOrNull()?.let { cursor = it.long("vertpos") + it.long("vertsize").takeIf { v -> v > 0 }.let { v -> v ?: it.long("textheight") } + it.long("spacing") + shift }
                 parseParagraphFlow(cellP, header, depth).map { it.shifted(0, shift) }
-            }.let { clearOfTables(it) { el -> el in state.get().placedFloating } }
+            }.let { clearOfTables(it) { el -> el in st.placedFloating } }
                 .map { it.shifted(margin?.long("left") ?: 0L, margin?.long("top") ?: 0L) }
                 .map { it.fitTo(tc.child(HP, "cellSz")?.long("width")?.minus((margin?.long("left") ?: 0L) + (margin?.long("right") ?: 0L)) ?: 0L) }
             // <hp:cellSz> is a declared minimum that real content routinely outgrows
