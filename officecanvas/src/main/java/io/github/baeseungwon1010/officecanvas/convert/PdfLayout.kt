@@ -721,6 +721,24 @@ internal object PdfLayout {
         return sb.toString()
     }
 
+    /** Where the text of a line opening with a list label (a bullet, "1.", "(a)") starts, past the label; null if it has none. */
+    private fun textAfterLabel(row: List<Line>): Double? {
+        val chars = row.flatMap { it.chars }
+        val label = StringBuilder()
+        var i = 0
+        while (i < chars.size && label.length <= 5) {
+            val c = chars[i]
+            if (c.isSpace || c.text.isBlank()) break
+            if (i > 0) { val p = chars[i - 1]; if (c.x - (p.x + p.width) > c.size * 0.25) break }
+            label.append(c.text); i++
+        }
+        if (label.isEmpty() || !LABEL.matches(label)) return null
+        while (i < chars.size && (chars[i].isSpace || chars[i].text.isBlank())) i++
+        return chars.getOrNull(i)?.x
+    }
+
+    private val LABEL = Regex("([•●○◦▪■□◆◇▶▷►‣⁃∙·\\-–—※✓✔➢➤]|\\(?\\d{1,3}[.)]|\\(?[a-zA-Z가-힣][.)]|[①-⑳]|[ⅰ-ⅹⅠ-Ⅹ][.)]?)")
+
     private val BULLET = Regex("^\\s*([•●○◦▪■□◆◇▶▷►‣⁃∙·\\-–—※✓✔➢➤]|\\(?\\d{1,3}[.)]|\\(?[a-zA-Z가-힣][.)]|[①-⑳]|[ⅰ-ⅹⅠ-Ⅹ][.)]?)\\s")
 
     /**
@@ -781,8 +799,10 @@ internal object PdfLayout {
                 val shortPrev = if (rtl) prev.first().x0 - colLeft > rtlWord + size * 0.6 && prev.first().x0 > blockLeft + size * 0.5 || prev.first().x0 > blockLeft + size * 4
                     else wrapRight - prev.last().x1 > firstWord + size * 0.6 && prev.last().x1 < blockRight - size * 0.5 ||
                     prev.last().x1 < blockRight - size * 4
+                // A list item's next line starts under its text, past the label: still the item.
+                val hangs = !rtl && textAfterLabel(prev)?.let { abs(first.x0 - it) <= size * 0.6 } == true
                 val indented = if (rtl) row.last().x1 < blockRight - size * 0.8 && prev.last().x1 >= blockRight - size * 0.3
-                    else first.x0 > blockLeft + size * 0.8 && pf.x0 <= blockLeft + size * 0.3
+                    else !hangs && first.x0 > blockLeft + size * 0.8 && pf.x0 <= blockLeft + size * 0.3
                 val bullet = BULLET.containsMatchIn(row.joinToString(" ") { spaced(it) })
                 // Code doesn't wrap: each line of a monospaced listing is its own.
                 val code = first.chars.first().font.monospace && pf.chars.first().font.monospace

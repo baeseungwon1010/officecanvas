@@ -234,6 +234,31 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `a list item's wrapped line and a narrow column's lines stay in their paragraphs`() {
+        // "1." at 72, its text at 90, the item's second line under the text; then a wide paragraph
+        // and, under it, a justified paragraph half as wide (a column of a two-column section).
+        val content = "BT /F1 10 Tf " +
+            "1 0 0 1 72 700 Tm (1.) Tj 1 0 0 1 90 700 Tm (First item text that is long enough to wrap onto the) Tj " +
+            "1 0 0 1 90 688 Tm (next line under its text.) Tj " +
+            "1 0 0 1 72 650 Tm (A wide paragraph whose lines run the whole width of the page from margin to margin ok) Tj " +
+            "1 0 0 1 72 638 Tm (and end here.) Tj " +
+            "1 0 0 1 72 610 Tm (narrow column words column words) Tj 1 0 0 1 72 598 Tm (column words narrow words column) Tj " +
+            "1 0 0 1 72 586 Tm (words column narrow column words) Tj 1 0 0 1 72 574 Tm (and then stops.) Tj ET"
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(content, mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val doc = DocxParser.parse(out)
+        try {
+            val text = all(doc.pages[0].elements).filterIsInstance<HwpxElement.TextRun>().joinToString("|") { it.text }
+            val paras = java.util.zip.ZipFile(out).use { z -> String(z.getInputStream(z.getEntry("word/document.xml")).readBytes()) }
+                .split("<w:p>").map { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p).joinToString("") { it.groupValues[1] } }
+            assertTrue(paras.toString(), paras.any { "wrap onto the" in it && "under its text." in it })
+            assertTrue(paras.toString(), paras.any { it.startsWith("narrow column") && "and then stops." in it })
+        } finally {
+            doc.resources?.close()
+        }
+    }
+
+    @Test
     fun `an encrypted PDF converts like the plain one`() {
         val plain = DocxParser.parse(convert("sample.pdf", ConvertFormat.DOCX))
         val aes = DocxParser.parse(convert("sample_aes256.pdf", ConvertFormat.DOCX))
