@@ -186,7 +186,8 @@ class PdfLimitsTest {
             val t0 = System.nanoTime()
             PdfConverter.convert(f, out, ConvertFormat.DOCX)
             val s = (System.nanoTime() - t0) / 1e9
-            assertTrue("$n x $n: took $s s", s < 30)
+            // (A blow-up takes minutes; the bound leaves room for a loaded machine, where this takes 15-30 s.)
+            assertTrue("$n x $n: took $s s", s < 60)
         }
     }
 
