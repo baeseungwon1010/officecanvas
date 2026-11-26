@@ -75,7 +75,11 @@ What it doesn't rebuild:
 - Text boxes join the flow, and text flowing from one column into the next is cut at each column's end.
 - The fonts are named but not embedded (metric clones and TeX fonts are named as the common fonts they stand for).
 
-Conversion runs on the calling thread, needs no Android APIs, and holds one page at a time. The `.hwpx` and `.hwp` files have been checked with LibreOffice's H2Orestart filter, with pyhwp, and with this library's own readers, but not yet with Hancom's Hangul.
+Conversion runs on the calling thread and holds one page at a time. The `.hwpx` and `.hwp` files have been checked with LibreOffice's H2Orestart filter, with pyhwp, and with this library's own readers, but not yet with Hancom's Hangul.
+
+#### In the browser
+
+The converter is common Kotlin code, so it also runs as WebAssembly: `./gradlew :web:site` builds a page (`web/build/site`: the page, a worker and the module, about 210 KB compressed) that converts PDFs in the browser, with nothing uploaded and no server. It needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). For now it leaves out vector drawings, CMYK or masked JPEGs, and the second layout that keeps each PDF page to one page.
 
 ### Files from other people
 

@@ -24,7 +24,9 @@ PdfConverter.convert(pdf, output, format)
            pages)              pictures)            paragraphs)            pictures)
 ```
 
-Everything except `OfficeCanvas`, `OfficeDocument`, `PdfConverter`, `ConvertFormat`, `DocumentFormat` and `OfficeCanvasException` is `internal`. The converter uses no Android APIs.
+Everything except `OfficeCanvas`, `OfficeDocument`, `PdfConverter`, `ConvertFormat`, `DocumentFormat` and `OfficeCanvasException` is `internal`.
+
+The module is Kotlin Multiplatform. The converter (`pdf`, `convert`, `base`) is common code in `src/commonMain`, built for Android and for WebAssembly (`wasmJs`, which the `web` module puts in a page); the renderers are Android code in `src/main/java`. Common code uses only the Kotlin standard library: what the JVM used to give (inflate and deflate, CRC-32, MD5, SHA-2, AES, zip) is in `base`, and what only a platform has is asked of it through `base/Platform.kt`: temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each page one page. The browser does the last three not yet, so there drawings and CMYK or masked JPEGs are left out and pages aren't refitted.
 
 ## Drawing pages
 
