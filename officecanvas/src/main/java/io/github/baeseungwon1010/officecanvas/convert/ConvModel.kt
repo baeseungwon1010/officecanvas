@@ -17,7 +17,9 @@ internal class ConvPage(
     val header: List<ConvParagraph> = emptyList(), val headerTop: Double = 0.0,
     val footer: List<ConvParagraph> = emptyList(), val footerBottom: Double = 0.0,
     /** Each block set where [ConvBlock.at] says rather than one after another (a page that wouldn't fit flowing). */
-    val fixed: Boolean = false
+    val fixed: Boolean = false,
+    /** It goes on from the page before (a paragraph run onto it was joined to that page's): no page break before it. */
+    val continues: Boolean = false
 )
 
 internal enum class ConvAlign { LEFT, CENTER, RIGHT, JUSTIFY }
@@ -54,11 +56,17 @@ internal class ConvParagraph(
 ) : ConvBlock() {
     val text: String get() = runs.joinToString("") { it.text }
 
+    /** Its last line fills the measure: on a page's last line, it may go on at the top of the next page. */
+    var runsOn: Boolean = false
+
+    /** Runs that began a page in the PDF (the paragraph ran over a page break before them). */
+    var pageBreaks: List<Int> = emptyList()
+
     /** The size most of the text is set in: what the line pitch is held to (one outsize initial letter doesn't count). */
     val textSize: Double get() = runs.filter { it.text.isNotBlank() }.groupBy { it.size }.maxByOrNull { (_, rs) -> rs.sumOf { it.text.length } }?.key
         ?: runs.maxOfOrNull { it.size } ?: 10.0
 
-    fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs, rtl)
+    fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs, rtl).also { it.runsOn = runsOn; it.pageBreaks = pageBreaks }
 }
 
 internal class ConvRun(

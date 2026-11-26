@@ -103,7 +103,7 @@ internal object PdfFit {
                 ConvRun(r.text, r.font, r.size, r.bold, r.italic, r.underline, r.color, r.script, r.field, r.spacing, max(50, r.scale * width / 100), r.mono, r.serif, r.rtl, r.csFont)
             }
             ConvParagraph(runs, b.align, b.leftIndent, b.rightIndent, b.firstLine, b.spaceBefore * f,
-                b.lineHeight?.let { max(it * f, size * 1.05) }, b.image, b.tabs, b.shading, b.rightTabs, b.rtl).also { it.at = b.at }
+                b.lineHeight?.let { max(it * f, size * 1.05) }, b.image, b.tabs, b.shading, b.rightTabs, b.rtl).also { it.at = b.at; it.runsOn = b.runsOn }
         }
         is ConvTable -> ConvTable(b.x, b.colWidths, b.rowHeights.map { it * f },
             b.cells.map { c -> ConvCell(c.row, c.col, c.rowSpan, c.colSpan, c.blocks.map { tighten(it, f, width) }, c.fill, c.top, c.bottom, c.left, c.right, c.vAlign) },

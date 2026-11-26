@@ -892,6 +892,7 @@ internal object PdfLayout {
                 shading = shade?.color,
                 rightTabs = rightTabs.map { Math.round(it * 2) / 2.0 }.distinct().sorted()
             )
+            para.runsOn = !rtl && g.last().last().x1 >= blockRight - g.last().last().size * 0.5
             out += para to (boxTop to boxBottom)
             prevBottom = boxBottom
             prevBase = g.last().first().baseline

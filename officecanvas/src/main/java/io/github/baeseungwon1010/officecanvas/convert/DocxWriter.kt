@@ -56,7 +56,8 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
         if (footer == null && page.footer.isNotEmpty()) { footer = page.footer; footerBottom = page.footerBottom }
         val first = pageIndex == 0
         pageIndex++
-        var broke = first || prev != null && !sameSetup(prev, page)
+        // (A page that goes on from the one before, a paragraph run over, takes no break of its own.)
+        var broke = first || prev != null && !sameSetup(prev, page) || page.continues
         // Floating pictures anchor in the page's first paragraph.
         var anchors = page.floating.joinToString("") { anchor(it) }
         // Space before a page's first paragraph is dropped at the top of a page (LibreOffice drops it;
@@ -203,7 +204,11 @@ internal class DocxWriter(out: OutputStream, private val defaultFont: String) : 
         body.append("</w:pPr>")
         body.append(extra)
         p.image?.let { body.append("<w:r>").append(inline(it)).append("</w:r>") }
-        for (r in p.runs) run(r)
+        for ((i, r) in p.runs.withIndex()) {
+            // (Where the PDF's page broke a paragraph run over, the page breaks.)
+            if (i in p.pageBreaks) body.append("<w:r><w:br w:type=\"page\"/></w:r>")
+            run(r)
+        }
         body.append("</w:p>")
     }
 

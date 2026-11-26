@@ -1,12 +1,14 @@
 package io.github.baeseungwon1010.officecanvas
 
 import io.github.baeseungwon1010.officecanvas.convert.ConvImage
+import io.github.baeseungwon1010.officecanvas.convert.ConvPage
 import io.github.baeseungwon1010.officecanvas.convert.DocxWriter
 import io.github.baeseungwon1010.officecanvas.convert.HwpWriter
 import io.github.baeseungwon1010.officecanvas.convert.HwpxWriter
 import io.github.baeseungwon1010.officecanvas.convert.PageSink
 import io.github.baeseungwon1010.officecanvas.convert.PdfFit
 import io.github.baeseungwon1010.officecanvas.convert.PdfLayout
+import io.github.baeseungwon1010.officecanvas.convert.PageRuns
 import io.github.baeseungwon1010.officecanvas.pdf.PdfCrypt
 import io.github.baeseungwon1010.officecanvas.pdf.PdfDocument
 import io.github.baeseungwon1010.officecanvas.pdf.PdfPageReader
@@ -130,6 +132,9 @@ object PdfConverter {
                 // Some room at the bottom: the fonts a word processor sets the text in
                 // may run a little longer than the PDF's, and a page is never meant to
                 // overflow into the next (each PDF page starts a page).
+                // (How far down any page's content goes, before that: a paragraph runs onto the next
+                // page only from there.)
+                val lowest = shared.mapValues { it.value[3] }
                 for (m in shared.values) m[3] = m[3] * 0.4
                 // (Type 3 fonts and fonts named by number have no name to give: a Korean or Latin
                 // default then, with serifs if theirs have them.)
@@ -141,6 +146,23 @@ object PdfConverter {
                 }
                 // Pages as laid out, [tight]er where that was needed, [mark]ed for PdfFit.
                 fun writePages(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) {
+                    // A page is written once the next is read, so a paragraph run onto that one joins it
+                    // (not while fitting: the marks there are per PDF page).
+                    var pending: ConvPage? = null
+                    var pendingSize = 0L to 0L
+                    fun emit(page: ConvPage, size: Pair<Long, Long>) {
+                        val prev = pending
+                        val prevSize = pendingSize.also { pendingSize = size }
+                        if (prev == null) { pending = page; return }
+                        // (Only in a Word file: Hangul's can't break a page inside a paragraph, so the pages would shift.)
+                        val joined = if (mark || format != ConvertFormat.DOCX) null else PageRuns.join(prev, page, lowest[prevSize]?.let { prev.height - it })
+                        if (joined != null && joined.second.blocks.isEmpty() && joined.second.floating.isEmpty()) {
+                            // A page that was all one paragraph: it may run on again.
+                            pending = joined.first; return
+                        }
+                        sink.page(joined?.first ?: prev)
+                        pending = joined?.second ?: page
+                    }
                     for ((i, p) in pages.withIndex()) {
                         val c = reader.read(p)
                         val pictures = c.pictures.mapNotNull { pic ->
@@ -156,8 +178,9 @@ object PdfConverter {
                         else if (i in fixed) page = if (format == ConvertFormat.DOCX) PdfFit.fixed(page) else PdfFit.tighten(page, PdfFit.STEPS)
                         else tight[i]?.let { step -> page = PdfFit.tighten(page, step) }
                         if (mark) page = PdfFit.marked(page, i)
-                        sink.page(page)
+                        emit(page, sizes[i])
                     }
+                    pending?.let { sink.page(it) }
                     sink.finish()
                 }
                 fun write(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) = try {
