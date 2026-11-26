@@ -6,7 +6,7 @@ package io.github.baeseungwon1010.officecanvas.util
  * is read and inflated once, without keeping a document's pictures all in memory.
  */
 internal class RecentBytes<K>(private val maxBytes: Long) {
-    private val map = object : LinkedHashMap<K, ByteArray>(16, 0.75f, true) {}
+    private val map: java.util.LinkedHashMap<K, ByteArray> = java.util.LinkedHashMap(16, 0.75f, true) // access order
     private var total = 0L
 
     /** The bytes for [key], from [load] the first time (null isn't kept). */

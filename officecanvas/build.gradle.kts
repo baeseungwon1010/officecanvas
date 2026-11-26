@@ -14,6 +14,8 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         publishLibraryVariants("release")
     }
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs { browser() }
     sourceSets {
         androidMain { kotlin.srcDir("src/main/java") }
         val androidUnitTest by getting {

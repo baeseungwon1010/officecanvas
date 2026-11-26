@@ -24,7 +24,7 @@ class CfbWriterTest {
         val cfb = CfbWriter()
         for ((path, data) in streams) cfb.add(path, data)
         val file = File.createTempFile("cfb", ".hwp").apply { deleteOnExit() }
-        file.outputStream().use { cfb.write(it) }
+        file.outputStream().use { out -> cfb.write { b, off, len -> out.write(b, off, len) } }
         Ole2Reader.open(file).use { ole ->
             for ((path, data) in streams) assertArrayEquals(path, data, ole.readStream(path))
         }

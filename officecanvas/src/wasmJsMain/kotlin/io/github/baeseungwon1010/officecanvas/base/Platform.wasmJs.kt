@@ -1,0 +1,109 @@
+package io.github.baeseungwon1010.officecanvas.base
+
+import io.github.baeseungwon1010.officecanvas.pdf.PdfShape
+
+internal actual fun tempStore(): TempStore = MemoryStore()
+
+/** In memory: a page has no files. */
+private class MemoryStore : TempStore {
+    private val bytes = ByteBuilder(1 shl 16)
+    override val sink: ByteSink = bytes
+    override val size: Long get() = bytes.size.toLong()
+    override fun copyTo(to: (ByteArray, Int) -> Unit) {
+        val a = bytes.array()
+        var off = 0
+        val piece = ByteArray(1 shl 16)
+        while (off < bytes.size) {
+            val n = minOf(piece.size, bytes.size - off)
+            a.copyInto(piece, 0, off, off + n)
+            to(piece, n)
+            off += n
+        }
+    }
+    override fun delete() = bytes.reset()
+}
+
+// The browser's TextDecoder knows the legacy encodings (WHATWG names; Java's are mapped to them).
+@JsFun("(label) => { try { return new TextDecoder(label); } catch (e) { return null; } }")
+private external fun newDecoder(label: String): JsAny?
+@JsFun("(n) => new Uint8Array(n)")
+private external fun newBytes(n: Int): JsAny
+@JsFun("(a, i, v) => { a[i] = v; }")
+private external fun setByte(a: JsAny, i: Int, v: Int)
+@JsFun("(d, a) => { try { return d.decode(a); } catch (e) { return null; } }")
+private external fun decodeWith(d: JsAny, a: JsAny): String?
+@JsFun("(s) => s.normalize('NFKC')")
+private external fun normalizeKc(s: String): String
+
+private val WHATWG = mapOf(
+    "x-windows-949" to "euc-kr", "ms949" to "euc-kr", "windows-949" to "euc-kr", "cp949" to "euc-kr",
+    "windows-31j" to "shift_jis", "ms932" to "shift_jis", "x-sjis" to "shift_jis",
+    "big5-hkscs" to "big5", "x-ms950-hkscs" to "big5", "gb2312" to "gbk"
+)
+
+private val decoders = HashMap<String, JsAny?>()
+private fun decoder(charset: String): JsAny? {
+    val name = charset.lowercase()
+    return decoders.getOrPut(name) { newDecoder(WHATWG[name] ?: name) }
+}
+
+internal actual fun decodeText(b: ByteArray, off: Int, len: Int, charset: String): String? = when (charset.lowercase()) {
+    "utf-8" -> b.decodeToString(off, off + len)
+    "utf-16be" -> utf16be(b, off, len)
+    "iso-8859-1", "us-ascii" -> latin1(b, off, len)
+    else -> decoder(charset)?.let { d ->
+        val a = newBytes(len)
+        for (i in 0 until len) setByte(a, i, b[off + i].toInt() and 0xFF)
+        decodeWith(d, a)
+    }
+}
+
+internal actual fun knowsCharset(charset: String): Boolean = when (charset.lowercase()) {
+    "utf-8", "utf-16be", "iso-8859-1", "us-ascii" -> true
+    else -> decoder(charset) != null
+}
+
+internal actual fun nfkc(s: String): String = normalizeKc(s)
+
+internal actual fun bidiClass(cp: Int): BidiClass = when {
+    cp in 0x0590..0x05FF || cp in 0x07C0..0x085F || cp in 0xFB1D..0xFB4F || cp in 0x10800..0x10FFF || cp in 0x1E800..0x1EDFF -> BidiClass.R
+    cp in 0x0600..0x07BF || cp in 0x0860..0x08FF || cp in 0xFB50..0xFDCF || cp in 0xFDF0..0xFDFF || cp in 0xFE70..0xFEFF || cp in 0x1EE00..0x1EEFF ->
+        if (cp in 0x0660..0x0669 || cp in 0x06F0..0x06F9 || cp in 0x064B..0x065F || cp == 0x0670) BidiClass.OTHER else BidiClass.AL
+    cp >= 0x10000 -> BidiClass.L
+    else -> {
+        val c = cp.toChar()
+        if (c.isLetter() || c.category == CharCategory.COMBINING_SPACING_MARK || c.category == CharCategory.LETTER_NUMBER) BidiClass.L else BidiClass.OTHER
+    }
+}
+
+/**
+ * Levels for right-to-left text, simplified: right-to-left letters at an odd level, everything else
+ * at the paragraph's (left-to-right letters and digits one higher in a right-to-left paragraph).
+ * (Not the whole bidirectional algorithm: right-to-left text isn't among what the web build is for yet.)
+ */
+internal actual fun bidiLevels(text: String, rtlBase: Boolean): ByteArray {
+    val base = if (rtlBase) 1 else 0
+    val out = ByteArray(text.length)
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        val level = when (bidiClass(cp)) {
+            BidiClass.R, BidiClass.AL -> 1
+            BidiClass.L -> if (base == 1) 2 else 0
+            BidiClass.OTHER -> if (base == 1 && cp < 0x10000 && cp.toChar().isDigit()) 2 else base
+        }
+        for (k in 0 until charCount(cp)) if (i + k < out.size) out[i + k] = level.toByte()
+        i += charCount(cp)
+    }
+    return out
+}
+
+// Pictures aren't decoded or drawn in the browser yet: CMYK and masked JPEGs, and vector drawings, are left out.
+internal actual fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels? = null
+internal actual fun encodeJpeg(p: Pixels): ByteArray? = null
+internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, scale: Double, x0: Double, y0: Double): Pixels? = null
+
+// Word files aren't laid out in the browser yet, so pages aren't checked for running over.
+internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>? = null
+
+actual typealias OutOfMemoryError = kotlin.OutOfMemoryError
