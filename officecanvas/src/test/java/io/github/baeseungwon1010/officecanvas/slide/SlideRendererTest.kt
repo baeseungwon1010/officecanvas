@@ -1,5 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.slide
 
+import io.github.baeseungwon1010.officecanvas.ppt.parse
+import io.github.baeseungwon1010.officecanvas.pptx.parse
 import io.github.baeseungwon1010.officecanvas.pptx.PptxParser
 
 import android.graphics.Bitmap

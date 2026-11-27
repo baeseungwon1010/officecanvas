@@ -11,10 +11,10 @@ import android.graphics.BitmapFactory
 internal object SafeBitmaps {
 
     /** About 64 MB as ARGB_8888. */
-    const val MAX_PIXELS = 16_000_000L
+    const val MAX_PIXELS = Limits.MAX_PIXELS
 
     /** Embedded pictures larger than this are skipped. */
-    const val MAX_IMAGE_BYTES = 64 shl 20
+    const val MAX_IMAGE_BYTES = Limits.MAX_IMAGE_BYTES
 
     /**
      * Decodes at roughly the size it will be drawn ([targetW] x [targetH] px). A

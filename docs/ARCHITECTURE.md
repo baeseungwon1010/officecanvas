@@ -30,13 +30,13 @@ The module is Kotlin Multiplatform:
 
 | Source set | What | Built for |
 |---|---|---|
-| `src/commonMain` | the converter (`pdf`, `convert`), `base`, `xml` and the OLE2 reader (`ole`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
-| `src/main/java` (androidMain) | the renderers and their readers, `OfficeCanvas`, the `File`-based `PdfConverter` | Android |
+| `src/commonMain` | the converter (`pdf`, `convert`); the slide readers (`pptx`, `ppt`) and their model (`slide/SlideModel`); `base`, `xml`, `ole`, and the picture byte wrappers (`metafile/TiffDecoder`, `MetaBytes`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
+| `src/main/java` (androidMain) | the renderers, the Word and Hangul readers, `OfficeCanvas`, and what opens files (`PptxParser.parse(file)`, `Ole2Reader.open(file)`, `openZip`, the `File`-based `PdfConverter`) | Android |
 | `src/wasmJsMain` | the platform hooks for the browser and a `ByteArray`-based `PdfConverter` | WebAssembly |
 
 Common code uses only the Kotlin standard library. What the JVM used to give is in `base`: inflate and deflate, CRC-32, MD5, SHA-2, AES, a zip reader (`ZipArchive`), byte buffers and text helpers; `xml` is a DOM parser with the JVM's names (`Element`, `NodeList`, `getAttribute`...), refusing DTDs. What only a platform has is asked of it through `base/Platform.kt` (`expect`/`actual`): temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each PDF page one page. The browser doesn't do the last three yet, so there drawings and CMYK or masked JPEGs are left out and pages aren't refitted.
 
-The document readers already read XML, zip and deflate with this common code, but they still draw, measure text and decode pictures with Android's classes, and some read files through `java.io`; moving them to common code, behind a drawing interface of their own, is what would let the browser render documents too.
+The slide readers are common code; the Word and Hangul readers read XML, zip and deflate with common code too, but still measure text through the renderer, which draws with Android's classes. Moving those, and the renderers behind a drawing interface of their own, is what would let the browser render documents too. Besides the hooks above, `Platform.kt` asks for a lock (`locked`, nothing in the browser) and Java's number formats (`formatFixed`, `formatSignificant`, for chart labels).
 
 ## Drawing pages
 

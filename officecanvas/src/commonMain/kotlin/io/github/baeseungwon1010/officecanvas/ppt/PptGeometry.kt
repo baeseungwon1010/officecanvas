@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.ppt
 
+import io.github.baeseungwon1010.officecanvas.base.toRadians
 import io.github.baeseungwon1010.officecanvas.slide.PathOp
 
 /**
@@ -94,9 +95,9 @@ internal object PptGeometry {
         val xy = FloatArray(points * 4)
         for (i in 0 until points * 2) {
             val r = if (i % 2 == 0) 0.5f else 0.5f * inner
-            val a = Math.toRadians(-90.0 + i * 180.0 / points)
-            xy[i * 2] = 0.5f + (r * Math.cos(a)).toFloat()
-            xy[i * 2 + 1] = 0.5f + (r * Math.sin(a)).toFloat()
+            val a = toRadians(-90.0 + i * 180.0 / points)
+            xy[i * 2] = 0.5f + (r * kotlin.math.cos(a)).toFloat()
+            xy[i * 2 + 1] = 0.5f + (r * kotlin.math.sin(a)).toFloat()
         }
         return poly(*xy)
     }

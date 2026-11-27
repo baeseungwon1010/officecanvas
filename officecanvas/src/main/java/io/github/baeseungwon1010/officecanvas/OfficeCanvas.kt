@@ -1,5 +1,7 @@
 package io.github.baeseungwon1010.officecanvas
 
+import io.github.baeseungwon1010.officecanvas.ppt.parse
+import io.github.baeseungwon1010.officecanvas.pptx.parse
 import android.content.Context
 import android.graphics.Bitmap
 import io.github.baeseungwon1010.officecanvas.docx.DocxParser

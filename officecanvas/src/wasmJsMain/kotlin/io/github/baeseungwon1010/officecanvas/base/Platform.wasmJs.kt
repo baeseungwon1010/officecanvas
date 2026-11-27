@@ -107,3 +107,39 @@ internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, s
 internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>? = null
 
 actual typealias OutOfMemoryError = kotlin.OutOfMemoryError
+
+internal actual fun <T> locked(lock: Any, block: () -> T): T = block()
+
+@JsFun("(x, d) => x.toFixed(d)")
+private external fun jsFixed(x: Double, d: Int): String
+
+@JsFun("(x, d) => x.toExponential(d)")
+private external fun jsExponential(x: Double, d: Int): String
+
+internal actual fun formatFixed(x: Double, decimals: Int, grouped: Boolean): String {
+    if (!x.isFinite()) return if (x.isNaN()) "NaN" else if (x > 0) "Infinity" else "-Infinity"
+    val s = if (kotlin.math.abs(x) >= 1e21) x.toLong().toString() + (if (decimals > 0) "." + "0".repeat(decimals) else "") else jsFixed(x, decimals)
+    if (!grouped) return s
+    val neg = s.startsWith("-")
+    val body = if (neg) s.substring(1) else s
+    val int = body.substringBefore('.')
+    val frac = body.substring(int.length)
+    val g = StringBuilder()
+    for ((k, c) in int.withIndex()) { if (k > 0 && (int.length - k) % 3 == 0) g.append(','); g.append(c) }
+    return (if (neg) "-" else "") + g + frac
+}
+
+internal actual fun formatSignificant(x: Double, digits: Int): String {
+    if (!x.isFinite()) return if (x.isNaN()) "NaN" else if (x > 0) "Infinity" else "-Infinity"
+    if (x == 0.0) return "0." + "0".repeat(digits - 1)
+    // Java: scientific when the rounded value is below 10^-4 or at least 10^digits.
+    val e = jsExponential(x, digits - 1)
+    val exp = e.substringAfter('e').toInt()
+    if (exp < -4 || exp >= digits) {
+        val mant = e.substringBefore('e')
+        val sign = if (exp < 0) "-" else "+"
+        val a = kotlin.math.abs(exp)
+        return mant + "e" + sign + (if (a < 10) "0$a" else "$a")
+    }
+    return jsFixed(x, digits - 1 - exp)
+}

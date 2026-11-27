@@ -1,5 +1,8 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
+import io.github.baeseungwon1010.officecanvas.base.formatSignificant
+import io.github.baeseungwon1010.officecanvas.base.formatFixed
+import io.github.baeseungwon1010.officecanvas.base.toRadians
 import io.github.baeseungwon1010.officecanvas.slide.Box
 import io.github.baeseungwon1010.officecanvas.slide.HAlign
 import io.github.baeseungwon1010.officecanvas.slide.Paragraph
@@ -544,7 +547,7 @@ internal object ChartParser {
             out += Item.Shape(box, null, color, 0xFFFFFFFF.toInt(), 9525, null, outline = slicePath(angle, sweep, hole))
             s.labels?.let { l ->
                 val text = labelText(l, v, v, categories.getOrNull(i), s.format, v / total) ?: return@let
-                val mid = Math.toRadians(angle + sweep / 2)
+                val mid = toRadians(angle + sweep / 2)
                 val r = if (hole > 0) (1 + hole) / 2 else if (l.position == "outEnd") 1.15 else 0.65
                 val cx = box.x + box.w / 2 + (cos(mid) * r * box.w / 2).toLong()
                 val cy = box.y + box.h / 2 + (sin(mid) * r * box.h / 2).toLong()
@@ -559,15 +562,15 @@ internal object ChartParser {
     /** A slice (or a ring segment when [hole] > 0) in the unit box's coordinates. */
     private fun slicePath(startDeg: Double, sweepDeg: Double, hole: Double): List<PathOp> {
         val ops = mutableListOf<PathOp>()
-        fun pt(deg: Double, r: Double) = Math.toRadians(deg).let { (0.5 + cos(it) * r / 2).toFloat() to (0.5 + sin(it) * r / 2).toFloat() }
+        fun pt(deg: Double, r: Double) = toRadians(deg).let { (0.5 + cos(it) * r / 2).toFloat() to (0.5 + sin(it) * r / 2).toFloat() }
         fun arc(from: Double, sweep: Double, r: Double) {
             val parts = ceil(abs(sweep) / 90.0).toInt().coerceAtLeast(1)
             val step = sweep / parts
             for (k in 0 until parts) {
                 val a0 = from + step * k; val a1 = a0 + step
-                val handle = 4.0 / 3.0 * tan(Math.toRadians(step) / 4) * r / 2
+                val handle = 4.0 / 3.0 * tan(toRadians(step) / 4) * r / 2
                 val (x0, y0) = pt(a0, r); val (x1, y1) = pt(a1, r)
-                val t0 = Math.toRadians(a0); val t1 = Math.toRadians(a1)
+                val t0 = toRadians(a0); val t1 = toRadians(a1)
                 ops += PathOp.CubicTo(
                     (x0 - sin(t0) * handle).toFloat(), (y0 + cos(t0) * handle).toFloat(),
                     (x1 + sin(t1) * handle).toFloat(), (y1 - cos(t1) * handle).toFloat(), x1, y1
@@ -647,8 +650,8 @@ internal object ChartParser {
     internal fun formatNumber(v: Double, format: String?): String {
         val f = format?.substringBefore(';')?.trim().orEmpty()
         if (f.isEmpty() || f.equals("General", ignoreCase = true)) {
-            if (v == Math.rint(v) && abs(v) < 1e15) return v.toLong().toString()
-            return "%.10g".format(java.util.Locale.ROOT, v).let { s -> if ('e' in s) s else s.trimEnd('0').trimEnd('.') }
+            if (v == kotlin.math.round(v) && abs(v) < 1e15) return v.toLong().toString()
+            return formatSignificant(v, 10).let { s -> if ('e' in s) s else s.trimEnd('0').trimEnd('.') }
         }
         val percent = '%' in f
         val number = f.replace(Regex("\"[^\"]*\"|\\\\.|\\[[^]]*]"), "")
@@ -656,7 +659,7 @@ internal object ChartParser {
         val decimals = core.substringAfter('.', "").count { it == '0' || it == '#' }.coerceAtMost(15)
         val grouped = core.substringBefore('.').contains(',')
         val x = if (percent) v * 100 else v
-        val digits = String.format(java.util.Locale.ROOT, if (grouped) "%,.${decimals}f" else "%.${decimals}f", x)
+        val digits = formatFixed(x, decimals, grouped)
         // Literal text before and after the digits ("$", " 건", "\원").
         val literal = Regex("\"([^\"]*)\"|\\\\(.)")
         val start = f.indexOf(core)

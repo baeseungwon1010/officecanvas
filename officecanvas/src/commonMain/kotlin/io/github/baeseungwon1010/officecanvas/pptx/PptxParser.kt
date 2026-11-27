@@ -1,6 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
-import io.github.baeseungwon1010.officecanvas.util.openZip
+import io.github.baeseungwon1010.officecanvas.base.toRadians
 import io.github.baeseungwon1010.officecanvas.slide.Box
 import io.github.baeseungwon1010.officecanvas.slide.Crop
 import io.github.baeseungwon1010.officecanvas.slide.Deck
@@ -11,14 +11,13 @@ import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
 import io.github.baeseungwon1010.officecanvas.xml.Document
 import io.github.baeseungwon1010.officecanvas.xml.Element as DomElement
-import java.io.File
 import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 import io.github.baeseungwon1010.officecanvas.slide.Element as Item
 
 /**
  * Reads a .pptx into a [Deck].
  *
- * A .pptx is a zip of XML, so this needs nothing but java.util.zip and javax.xml —
+ * A .pptx is a zip of XML, so this needs nothing but a zip reader and an XML parser —
  * both present on Android and on a plain JVM, which is what lets the parser be
  * tested against real decks without a device.
  *
@@ -97,7 +96,9 @@ internal object PptxParser {
         }
     }
 
-    fun parse(file: File): Deck = openZip(file).use { zip ->
+    /** The deck in [zip], read whole (pictures are read again from the file when drawn); on Android
+     *  `PptxParser.parse(file)` opens the file. */
+    fun parse(zip: ZipArchive): Deck = run {
         val presentation = zip.xml("ppt/presentation.xml")
             ?: throw ParseException("not a .pptx: ppt/presentation.xml is missing")
 
@@ -247,7 +248,7 @@ internal object PptxParser {
         var cy = box.y + box.h / 2.0
         if (flipH) cx = 2 * gx - cx
         if (flipV) cy = 2 * gy - cy
-        val r = Math.toRadians(rot.toDouble())
+        val r = toRadians(rot.toDouble())
         val dx = cx - gx; val dy = cy - gy
         cx = gx + dx * kotlin.math.cos(r) - dy * kotlin.math.sin(r)
         cy = gy + dx * kotlin.math.sin(r) + dy * kotlin.math.cos(r)
@@ -544,7 +545,7 @@ internal object PptxParser {
             <a:lastRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle>${fill(accent)}</a:tcStyle></a:lastRow>
             <a:firstRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle>${fill(accent)}</a:tcStyle></a:firstRow>
             </a:tblStyle>"""
-        return SafeXml.parse(xml.toByteArray())!!.documentElement
+        return SafeXml.parse(xml.encodeToByteArray())!!.documentElement
     }
 
     private fun boxOf(spPr: DomElement, direct: Boolean = false): Box? {

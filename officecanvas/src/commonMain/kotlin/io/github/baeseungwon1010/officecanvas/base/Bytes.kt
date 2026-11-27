@@ -53,6 +53,10 @@ internal class ArraySource(private val a: ByteArray) : ByteSource() {
 
 /** Big-endian reads from an array (font tables). */
 internal fun ByteArray.u8(i: Int): Int = this[i].toInt() and 0xFF
+internal fun ByteArray.le16(i: Int): Int = u8(i) or (u8(i + 1) shl 8)
+internal fun ByteArray.le16s(i: Int): Short = le16(i).toShort()
+internal fun ByteArray.le32(i: Int): Int = le16(i) or (le16(i + 2) shl 16)
+internal fun ByteArray.le64(i: Int): Long = (le32(i).toLong() and 0xFFFFFFFFL) or (le32(i + 4).toLong() shl 32)
 internal fun ByteArray.be16(i: Int): Int = (u8(i) shl 8) or u8(i + 1)
 internal fun ByteArray.be16s(i: Int): Short = be16(i).toShort()
 internal fun ByteArray.be32(i: Int): Int = (u8(i) shl 24) or (u8(i + 1) shl 16) or (u8(i + 2) shl 8) or u8(i + 3)

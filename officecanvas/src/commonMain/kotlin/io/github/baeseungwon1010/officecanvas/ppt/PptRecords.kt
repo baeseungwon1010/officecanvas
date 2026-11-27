@@ -1,7 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.ppt
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import io.github.baeseungwon1010.officecanvas.base.le16
+import io.github.baeseungwon1010.officecanvas.base.le32
 
 /** Record type ids used by this package (MS-PPT outline records, MS-ODRAW shape records). */
 internal object RT {
@@ -70,12 +70,10 @@ internal data class Rec(val offset: Int, val type: Int, val instance: Int, val i
 
 /** Little-endian reads and record navigation over one stream. */
 internal class RecordReader(val data: ByteArray) {
-    private val buf: ByteBuffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
-
     fun u8(off: Int): Int = data[off].toInt() and 0xFF
-    fun u16(off: Int): Int = buf.getShort(off).toInt() and 0xFFFF
-    fun i16(off: Int): Int = buf.getShort(off).toInt()
-    fun i32(off: Int): Int = buf.getInt(off)
+    fun u16(off: Int): Int = data.le16(off)
+    fun i16(off: Int): Int = data.le16(off).toShort().toInt()
+    fun i32(off: Int): Int = data.le32(off)
 
     fun record(offset: Int): Rec? {
         if (offset < 0 || offset + 8 > data.size) return null

@@ -1,5 +1,8 @@
 package io.github.baeseungwon1010.officecanvas.ppt
 
+import io.github.baeseungwon1010.officecanvas.base.appendCodePoint
+import io.github.baeseungwon1010.officecanvas.base.latin1
+import io.github.baeseungwon1010.officecanvas.base.utf16le
 import io.github.baeseungwon1010.officecanvas.slide.HAlign
 import io.github.baeseungwon1010.officecanvas.slide.Paragraph
 import io.github.baeseungwon1010.officecanvas.slide.Run
@@ -214,9 +217,9 @@ private const val EMU_PER_MASTER_UNIT = 1587.5
 internal fun buildParagraphs(r: RecordReader, records: List<Rec>, ctx: TextContext, numbering: List<AutoNumber?> = emptyList()): List<Paragraph> {
     val textRec = records.firstOrNull { it.type == RT.TEXT_CHARS_ATOM || it.type == RT.TEXT_BYTES_ATOM } ?: return emptyList()
     val raw = if (textRec.type == RT.TEXT_CHARS_ATOM) {
-        String(r.data, textRec.start, textRec.length, Charsets.UTF_16LE)
+        utf16le(r.data, textRec.start, textRec.length)
     } else {
-        String(r.data, textRec.start, textRec.length, Charsets.ISO_8859_1)
+        latin1(r.data, textRec.start, textRec.length)
     }
     if (raw.isEmpty()) return emptyList()
     val textType = records.firstOrNull { it.type == RT.TEXT_HEADER_ATOM }?.let { r.i32(it.start) } ?: TextStyles.TYPE_OTHER
@@ -406,7 +409,7 @@ internal fun bulletGlyph(code: Int?, font: String?): String {
         "monotype sorts", "zapf dingbats", "itc zapf dingbats", "zapfdingbats" -> DINGBATS
         "webdings" -> WEBDINGS
         "symbol" -> SYMBOL
-        else -> return if (c < 0x20) "•" else String(Character.toChars(c))
+        else -> return if (c < 0x20) "•" else StringBuilder().appendCodePoint(c).toString()
     }
     return table?.get(c) ?: "•"
 }

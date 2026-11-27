@@ -108,4 +108,25 @@ class BaseVsJdkTest {
             assertArrayEquals(data, Aes(key).cbcDecrypt(iv, enc))
         }
     }
+
+    @Test
+    fun `UTF-16LE, bit sets and little-endian reads match Java's`() {
+        val r = Random(7)
+        repeat(2000) { n ->
+            // Mostly surrogate halves, to exercise pairs, lone halves and odd lengths.
+            val b = ByteArray(r.nextInt(0, 40)) { if (it % 2 == 1 && r.nextInt(3) > 0) (0xD8 + r.nextInt(8)).toByte() else r.nextInt(256).toByte() }
+            assertEquals("case $n", String(b, Charsets.UTF_16LE), utf16le(b))
+        }
+        val ours = BitSet(); val jdk = java.util.BitSet()
+        repeat(5000) { val i = r.nextInt(0, 100_000); ours.set(i); jdk.set(i) }
+        for (i in -5 until 100_100) assertEquals(jdk[maxOf(i, 0)] && i >= 0, ours[i])
+        val bytes = r.nextBytes(64)
+        val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (i in 0..56) {
+            assertEquals(bb.getShort(i).toInt() and 0xFFFF, bytes.le16(i))
+            assertEquals(bb.getInt(i), bytes.le32(i))
+            assertEquals(bb.getLong(i), bytes.le64(i))
+        }
+        for (d in listOf(0.0, 1.0, 45.0, -30.5, 359.999, 1e-9)) assertEquals(Math.toRadians(d), toRadians(d), 0.0)
+    }
 }

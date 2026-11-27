@@ -170,3 +170,10 @@ private fun texts(els: List<io.github.baeseungwon1010.officecanvas.hwpx.HwpxElem
 }
 
 actual typealias OutOfMemoryError = java.lang.OutOfMemoryError
+
+internal actual fun <T> locked(lock: Any, block: () -> T): T = synchronized(lock, block)
+
+internal actual fun formatFixed(x: Double, decimals: Int, grouped: Boolean): String =
+    String.format(java.util.Locale.ROOT, if (grouped) "%,.${decimals}f" else "%.${decimals}f", x)
+
+internal actual fun formatSignificant(x: Double, digits: Int): String = "%.${digits}g".format(java.util.Locale.ROOT, x)

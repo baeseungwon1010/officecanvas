@@ -3,6 +3,9 @@ package io.github.baeseungwon1010.officecanvas.ole
 import io.github.baeseungwon1010.officecanvas.base.BitSet
 import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
 import io.github.baeseungwon1010.officecanvas.base.ByteSource
+import io.github.baeseungwon1010.officecanvas.base.le16
+import io.github.baeseungwon1010.officecanvas.base.le32
+import io.github.baeseungwon1010.officecanvas.base.le64
 import io.github.baeseungwon1010.officecanvas.base.utf16le
 
 /**
@@ -270,6 +273,3 @@ internal class Ole2Reader(private val src: ByteSource) : AutoCloseable {
     }
 }
 
-private fun ByteArray.le16(i: Int): Int = (this[i].toInt() and 0xFF) or ((this[i + 1].toInt() and 0xFF) shl 8)
-private fun ByteArray.le32(i: Int): Int = le16(i) or (le16(i + 2) shl 16)
-private fun ByteArray.le64(i: Int): Long = (le32(i).toLong() and 0xFFFFFFFFL) or (le32(i + 4).toLong() shl 32)

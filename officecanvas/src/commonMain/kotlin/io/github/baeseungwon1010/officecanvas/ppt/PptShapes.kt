@@ -1,8 +1,9 @@
 package io.github.baeseungwon1010.officecanvas.ppt
 
+import io.github.baeseungwon1010.officecanvas.base.utf16le
 import io.github.baeseungwon1010.officecanvas.base.Inflate
 import io.github.baeseungwon1010.officecanvas.metafile.TiffDecoder
-import io.github.baeseungwon1010.officecanvas.metafile.WmfRenderer
+import io.github.baeseungwon1010.officecanvas.metafile.MetaBytes
 import io.github.baeseungwon1010.officecanvas.slide.Box
 import io.github.baeseungwon1010.officecanvas.slide.Crop
 import io.github.baeseungwon1010.officecanvas.slide.Gradient
@@ -12,7 +13,6 @@ import io.github.baeseungwon1010.officecanvas.slide.TextBody
 import io.github.baeseungwon1010.officecanvas.slide.VAnchor
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.RecentBytes
-import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
 
 private const val EMU_PER_MASTER_UNIT = 1587.5
 
@@ -182,7 +182,7 @@ internal class BlipStore(private val read: ((offset: Long, length: Int) -> ByteA
     private fun load(pib: Int, offset: Long, length: Int): ByteArray? = recent.get(pib) {
         try {
             read?.invoke(offset, 8 + length)?.let { extract(RecordReader(it)) }
-        } catch (e: java.io.IOException) {
+        } catch (e: Exception) {
             null // the file was closed or can't be read any more
         }
     }
@@ -227,9 +227,9 @@ internal class BlipStore(private val read: ((offset: Long, length: Int) -> ByteA
         if (dataEnd <= dataStart) return null
         // The header's rcBounds (left, top, right, bottom) is the WMF's only extent; EMF carries its own.
         fun wrap(bytes: ByteArray) =
-            if (wmf) WmfRenderer.placeable(bytes, r.i32(header + 4), r.i32(header + 8), r.i32(header + 12), r.i32(header + 16)) else bytes
+            if (wmf) MetaBytes.placeable(bytes, r.i32(header + 4), r.i32(header + 8), r.i32(header + 12), r.i32(header + 16)) else bytes
         if (!compressed) return wrap(r.data.copyOfRange(dataStart, dataEnd))
-        if (uncompressed !in 1..SafeBitmaps.MAX_IMAGE_BYTES) return null
+        if (uncompressed !in 1..Limits.MAX_IMAGE_BYTES) return null
         return try {
             val out = Inflate.inflate(r.data.copyOfRange(dataStart, dataEnd), raw = false, limit = uncompressed)
             wrap(if (out.size > uncompressed) out.copyOf(uncompressed) else out)
@@ -242,7 +242,7 @@ internal class BlipStore(private val read: ((offset: Long, length: Int) -> ByteA
     private fun dib(r: RecordReader, rec: Rec): ByteArray? {
         val start = rec.start + (if (rec.instance == 0x7A9) 32 else 16) + 1
         if (start + 40 > rec.end) return null
-        return WmfRenderer.dibToBmp(r.data.copyOfRange(start, rec.end))
+        return MetaBytes.dibToBmp(r.data.copyOfRange(start, rec.end))
     }
 
     /** TIFF blip: GUID(s), a tag byte, then the TIFF file — converted to BMP. */
@@ -276,7 +276,7 @@ internal class BlipStore(private val read: ((offset: Long, length: Int) -> ByteA
         private const val CACHE_BYTES = 32L shl 20
 
         /** A blip record larger than this isn't read. */
-        private const val MAX_BLIP_BYTES = SafeBitmaps.MAX_IMAGE_BYTES + 4096
+        private const val MAX_BLIP_BYTES = Limits.MAX_IMAGE_BYTES + 4096
     }
 }
 
@@ -581,7 +581,7 @@ internal class DrawingReader(
         val tags = r.child(clientData, RT.PROG_TAGS) ?: return emptyList()
         for (tag in r.children(tags).filter { it.type == RT.PROG_BINARY_TAG }) {
             val parts = r.children(tag)
-            val name = parts.firstOrNull { it.type == RT.CSTRING }?.let { String(r.data, it.start, it.length, Charsets.UTF_16LE) }
+            val name = parts.firstOrNull { it.type == RT.CSTRING }?.let { utf16le(r.data, it.start, it.length) }
             if (name != "___PPT9") continue
             val blob = parts.firstOrNull { it.type == RT.BINARY_TAG_DATA } ?: continue
             val atom = r.children(blob).firstOrNull { it.type == RT.STYLE_TEXT_PROP9_ATOM } ?: continue

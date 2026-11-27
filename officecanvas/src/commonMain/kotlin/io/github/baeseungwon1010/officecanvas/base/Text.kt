@@ -67,8 +67,33 @@ internal fun DoubleArray.binarySearchOf(key: Double): Int {
     return -(lo + 1)
 }
 
-/** UTF-16LE bytes as text (an odd last byte dropped). */
+/**
+ * UTF-16LE bytes as text, as Java decodes them: a high surrogate followed by anything but a low one
+ * is one U+FFFD for both units (or, last, for itself and an odd byte after it); a lone low surrogate,
+ * and an odd last byte, are U+FFFD each.
+ */
 internal fun utf16le(b: ByteArray, off: Int = 0, len: Int = b.size - off): String {
-    val c = CharArray(len / 2) { ((b[off + 2 * it].toInt() and 0xFF) or ((b[off + 2 * it + 1].toInt() and 0xFF) shl 8)).toChar() }
-    return c.concatToString()
+    val sb = StringBuilder(len / 2 + 1)
+    val n = len / 2
+    var k = 0
+    var oddTaken = false
+    fun unit(j: Int) = ((b[off + 2 * j].toInt() and 0xFF) or ((b[off + 2 * j + 1].toInt() and 0xFF) shl 8)).toChar()
+    while (k < n) {
+        val c = unit(k)
+        when {
+            c.isHighSurrogate() && k + 1 < n -> {
+                val d = unit(k + 1)
+                if (d.isLowSurrogate()) sb.append(c).append(d) else sb.append('\uFFFD')
+                k += 2
+            }
+            c.isHighSurrogate() -> { sb.append('\uFFFD'); k++; oddTaken = true }
+            c.isLowSurrogate() -> { sb.append('\uFFFD'); k++ }
+            else -> { sb.append(c); k++ }
+        }
+    }
+    if (len % 2 != 0 && !oddTaken) sb.append('\uFFFD')
+    return sb.toString()
 }
+
+/** Java's Math.toRadians. */
+internal fun toRadians(deg: Double): Double = deg * 0.017453292519943295

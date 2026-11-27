@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
+import io.github.baeseungwon1010.officecanvas.base.toRadians
 import io.github.baeseungwon1010.officecanvas.slide.Gradient
 import io.github.baeseungwon1010.officecanvas.slide.Shadow
 import io.github.baeseungwon1010.officecanvas.xml.Element
@@ -126,7 +127,7 @@ internal fun Theme.shadowOf(effects: Element?, placeholder: Int? = null): Shadow
     val color = colorIn(s, placeholder) ?: return null
     if (color ushr 24 == 0) return null
     val dist = s.long("dist").coerceIn(0, 2_000_000)
-    val dir = Math.toRadians(s.long("dir") / 60000.0)
+    val dir = toRadians(s.long("dir") / 60000.0)
     return Shadow(color, (dist * kotlin.math.cos(dir)).toLong(), (dist * kotlin.math.sin(dir)).toLong(), s.long("blurRad").coerceIn(0, 2_000_000))
 }
 

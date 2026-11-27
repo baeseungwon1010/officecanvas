@@ -1,13 +1,12 @@
 package io.github.baeseungwon1010.officecanvas.ppt
 
-import io.github.baeseungwon1010.officecanvas.ole.open
+import io.github.baeseungwon1010.officecanvas.base.utf16le
 import io.github.baeseungwon1010.officecanvas.ole.Ole2Reader
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.slide.Box
 import io.github.baeseungwon1010.officecanvas.slide.Deck
 import io.github.baeseungwon1010.officecanvas.slide.Element
 import io.github.baeseungwon1010.officecanvas.slide.Slide
-import java.io.File
 
 /**
  * Reads a legacy binary .ppt (PowerPoint 97-2003) into the same [Deck]/[Slide]
@@ -52,23 +51,8 @@ internal object PptParser {
         val masterCache: MutableMap<Int, Master?> = mutableMapOf()
     )
 
-    fun parse(file: File): Deck {
-        val ole = try {
-            Ole2Reader.open(file)
-        } catch (e: Ole2Reader.FormatException) {
-            throw ParseException("not a .ppt: ${e.message}", e)
-        }
-        // The file stays open while the deck's pictures may be drawn (they are read
-        // from it then); OfficeCanvas closes it through Deck.resources.
-        var keep = false
-        try {
-            return parse(ole).also { keep = it.resources != null }
-        } finally {
-            if (!keep) ole.close()
-        }
-    }
-
-    private fun parse(ole: Ole2Reader): Deck {
+    /** The deck in [ole]; on Android `PptParser.parse(file)` opens the file. */
+    internal fun parse(ole: Ole2Reader): Deck {
         val data = ole.readStream("PowerPoint Document")
             ?: throw ParseException("not a .ppt: missing PowerPoint Document stream")
         val currentUser = ole.readStream("Current User")
@@ -257,7 +241,7 @@ internal object PptParser {
                     off += 4
                     for (i in 0 until (header ushr 20)) {
                         if (off + 4 > dir.end) break
-                        map.putIfAbsent(first + i, r.i32(off))
+                        if (first + i !in map) map[first + i] = r.i32(off)
                         off += 4
                     }
                 }
@@ -279,7 +263,7 @@ internal object PptParser {
     private fun readFonts(r: RecordReader, environment: Rec): List<String> {
         val collection = r.child(environment, RT.FONT_COLLECTION) ?: return emptyList()
         return r.children(collection).filter { it.type == RT.FONT_ENTITY_ATOM && it.length >= 64 }.map { atom ->
-            String(r.data, atom.start, 64, Charsets.UTF_16LE).substringBefore('\u0000')
+            utf16le(r.data, atom.start, 64).substringBefore('\u0000')
         }
     }
 

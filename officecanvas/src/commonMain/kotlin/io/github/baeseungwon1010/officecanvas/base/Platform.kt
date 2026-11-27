@@ -59,3 +59,13 @@ internal expect fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>
 /** Running out of memory: the platform's own error (which common Kotlin doesn't name). */
 @Suppress("NO_ACTUAL_CLASS_MEMBER_FOR_EXPECTED_CLASS")
 expect open class OutOfMemoryError(message: String?) : Error
+
+/** [block] holding [lock] where there are threads (Android); just [block] in the browser. */
+internal expect fun <T> locked(lock: Any, block: () -> T): T
+
+/** [x] with [decimals] digits after the point, half up, with "," between thousands when [grouped]
+ *  (Java's `%.Nf` and `%,.Nf` in the root locale). */
+internal expect fun formatFixed(x: Double, decimals: Int, grouped: Boolean): String
+
+/** [x] to [digits] significant digits (Java's `%.Ng` in the root locale). */
+internal expect fun formatSignificant(x: Double, digits: Int): String

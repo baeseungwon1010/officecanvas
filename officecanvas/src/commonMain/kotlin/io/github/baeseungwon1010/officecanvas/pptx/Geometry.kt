@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
+import io.github.baeseungwon1010.officecanvas.base.toRadians
 import io.github.baeseungwon1010.officecanvas.slide.PathOp
 import io.github.baeseungwon1010.officecanvas.xml.Element
 import kotlin.math.PI
@@ -257,15 +258,15 @@ internal object Geometry {
         /** DrawingML arcTo: the current point lies on an ellipse (radii [wr], [hr]) at
          *  angle [startDeg]; sweep [sweepDeg] clockwise (y down). */
         fun arcTo(wr: Double, hr: Double, startDeg: Double, sweepDeg: Double) {
-            val st = Math.toRadians(startDeg)
+            val st = toRadians(startDeg)
             arcAround(cx - wr * cos(st), cy - hr * sin(st), wr, hr, startDeg, sweepDeg, moveFirst = false)
         }
 
         fun arcAround(ox: Double, oy: Double, wr: Double, hr: Double, startDeg: Double, sweepDeg: Double, moveFirst: Boolean) {
             if (abs(sweepDeg) < 1e-6) return
             val segments = ceil(abs(sweepDeg) / 90.0).toInt().coerceAtLeast(1)
-            val delta = Math.toRadians(sweepDeg / segments)
-            var t = Math.toRadians(startDeg)
+            val delta = toRadians(sweepDeg / segments)
+            var t = toRadians(startDeg)
             if (moveFirst) move(ox + wr * cos(t), oy + hr * sin(t))
             val k = 4.0 / 3.0 * tan(delta / 4)
             repeat(segments) {

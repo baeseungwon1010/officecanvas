@@ -2,8 +2,6 @@ package io.github.baeseungwon1010.officecanvas.util
 
 import io.github.baeseungwon1010.officecanvas.xml.Document
 import io.github.baeseungwon1010.officecanvas.xml.XmlParser
-import java.io.InputStream
-import io.github.baeseungwon1010.officecanvas.base.MappedSource
 import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
@@ -33,7 +31,7 @@ internal object SafeXml {
     fun parse(zip: ZipArchive, path: String, namespaceAware: Boolean = true): Document? =
         zip.getEntry(path)?.let { zip.readCapped(it, MAX_PART_BYTES) }?.let { parse(it, namespaceAware) }
 
-    private val DOCTYPE = "<!DOCTYPE".toByteArray(Charsets.US_ASCII)
+    private val DOCTYPE = "<!DOCTYPE".encodeToByteArray()
 
     /** "<!DOCTYPE" in UTF-8 or UTF-16 (either byte order). */
     fun hasDoctype(bytes: ByteArray): Boolean {
@@ -54,23 +52,3 @@ internal object SafeXml {
     }
 }
 
-/** Reads a whole stream, or null when it is longer than [limit] bytes. */
-internal fun InputStream.readCapped(limit: Int): ByteArray? {
-    val out = java.io.ByteArrayOutputStream()
-    val buf = ByteArray(64 * 1024)
-    var total = 0L
-    while (true) {
-        val n = read(buf)
-        if (n < 0) break
-        total += n
-        if (total > limit) return null
-        out.write(buf, 0, n)
-    }
-    return out.toByteArray()
-}
-
-/** [file] opened as a zip, read where asked through a mapping of it. */
-internal fun openZip(file: java.io.File): ZipArchive {
-    val src = MappedSource(file)
-    return try { ZipArchive(src) } catch (e: Throwable) { src.close(); throw e }
-}

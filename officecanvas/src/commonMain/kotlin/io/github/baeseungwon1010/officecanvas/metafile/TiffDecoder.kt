@@ -1,9 +1,9 @@
 package io.github.baeseungwon1010.officecanvas.metafile
 
-import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
+import io.github.baeseungwon1010.officecanvas.base.LeBuffer
+import io.github.baeseungwon1010.officecanvas.base.OutOfMemoryError
+import io.github.baeseungwon1010.officecanvas.util.Limits
 
 /**
  * Baseline TIFF → 24-bit BMP, so BitmapFactory (which has no TIFF decoder) can
@@ -24,12 +24,12 @@ internal object TiffDecoder {
 
     private fun decode(tiff: ByteArray): ByteArray? {
         if (tiff.size < 8) return null
-        val order = when {
-            tiff[0] == 'I'.code.toByte() && tiff[1] == 'I'.code.toByte() -> ByteOrder.LITTLE_ENDIAN
-            tiff[0] == 'M'.code.toByte() && tiff[1] == 'M'.code.toByte() -> ByteOrder.BIG_ENDIAN
+        val little = when {
+            tiff[0] == 'I'.code.toByte() && tiff[1] == 'I'.code.toByte() -> true
+            tiff[0] == 'M'.code.toByte() && tiff[1] == 'M'.code.toByte() -> false
             else -> return null
         }
-        val b = ByteBuffer.wrap(tiff).order(order)
+        val b = Endian(tiff, little)
         if (b.getShort(2).toInt() != 42) return null
         val ifd = b.getInt(4)
         val n = b.getShort(ifd).toInt() and 0xFFFF
@@ -55,7 +55,7 @@ internal object TiffDecoder {
         fun one(tag: Int, default: Int) = tags[tag]?.firstOrNull() ?: default
         val width = one(256, 0)
         val height = one(257, 0)
-        if (width <= 0 || height <= 0 || width.toLong() * height > SafeBitmaps.MAX_PIXELS) return null
+        if (width <= 0 || height <= 0 || width.toLong() * height > Limits.MAX_PIXELS) return null
         val bits = one(258, 1)
         val compression = one(259, 1)
         val photometric = one(262, 1)
@@ -79,7 +79,7 @@ internal object TiffDecoder {
                 32773 -> packBits(raw, rows * rowBytes)
                 else -> raw
             }
-            System.arraycopy(strip, 0, pixels, row * rowBytes, minOf(strip.size, rows * rowBytes))
+            strip.copyInto(pixels, row * rowBytes, 0, minOf(strip.size, rows * rowBytes))
             row += rows
         }
         if (predictor == 2 && bits == 8) {
@@ -114,7 +114,7 @@ internal object TiffDecoder {
 
     private fun bmp24(w: Int, h: Int, rgb: (Int, Int) -> Int): ByteArray {
         val stride = (w * 3 + 3) and 3.inv()
-        val out = ByteBuffer.allocate(54 + stride * h).order(ByteOrder.LITTLE_ENDIAN)
+        val out = LeBuffer(54 + stride * h)
         out.put('B'.code.toByte()).put('M'.code.toByte()).putInt(54 + stride * h).putInt(0).putInt(54)
         out.putInt(40).putInt(w).putInt(h).putShort(1).putShort(24).putInt(0).putInt(stride * h)
             .putInt(2835).putInt(2835).putInt(0).putInt(0)
@@ -129,9 +129,9 @@ internal object TiffDecoder {
     }
 
     private fun packBits(src: ByteArray, expected: Int): ByteArray {
-        val out = ByteArrayOutputStream(expected)
+        val out = ByteBuilder(expected)
         var i = 0
-        while (i < src.size && out.size() < expected) {
+        while (i < src.size && out.size < expected) {
             val n = src[i++].toInt()
             when {
                 n >= 0 -> { val len = minOf(n + 1, src.size - i); out.write(src, i, len); i += len }
@@ -144,7 +144,7 @@ internal object TiffDecoder {
     /** TIFF LZW: MSB-first codes, 9..12 bits, 256 = clear, 257 = end, with the
      *  TIFF "early change" (width grows one code before the table fills). */
     private fun lzw(src: ByteArray, expected: Int): ByteArray {
-        val out = ByteArrayOutputStream(expected)
+        val out = ByteBuilder(expected)
         val table = arrayOfNulls<ByteArray>(4096)
         for (k in 0 until 256) table[k] = byteArrayOf(k.toByte())
         var next = 258
@@ -162,7 +162,7 @@ internal object TiffDecoder {
             }
             return code
         }
-        while (out.size() < expected) {
+        while (out.size < expected) {
             val code = read()
             if (code == 257) break
             if (code == 256) {
@@ -180,5 +180,14 @@ internal object TiffDecoder {
             width = when { next + 1 >= 2048 -> 12; next + 1 >= 1024 -> 11; next + 1 >= 512 -> 10; else -> 9 }
         }
         return out.toByteArray()
+    }
+
+    /** ByteBuffer's absolute reads in either byte order; out of range throws, as ByteBuffer did. */
+    private class Endian(private val a: ByteArray, private val little: Boolean) {
+        private fun u(i: Int): Int { if (i < 0 || i >= a.size) throw IndexOutOfBoundsException("$i"); return a[i].toInt() and 0xFF }
+        fun get(i: Int): Byte = u(i).toByte()
+        fun getShort(i: Int): Short = (if (little) u(i) or (u(i + 1) shl 8) else (u(i) shl 8) or u(i + 1)).toShort()
+        fun getInt(i: Int): Int = if (little) (getShort(i).toInt() and 0xFFFF) or (getShort(i + 2).toInt() shl 16)
+            else (getShort(i).toInt() shl 16) or (getShort(i + 2).toInt() and 0xFFFF)
     }
 }
