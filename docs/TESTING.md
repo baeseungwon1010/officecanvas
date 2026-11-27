@@ -6,7 +6,7 @@
 
 The tests run on the JVM with Robolectric in `NATIVE` graphics mode, which uses the real Skia drawing code, so a test can read back the pixels a renderer produced. The default `LEGACY` mode only records draw calls and leaves bitmaps blank.
 
-`BaseVsJdkTest` checks the converter's own inflate, deflate, CRC-32, digests and AES (common code, shared with the web build) against the JDK's on many inputs. The web build has no tests of its own yet; `./gradlew :web:site` and Node.js 22 can run its module (`import { convertPdf } from './officecanvas.mjs'`) on files.
+Common code is checked against the JVM it replaces: `BaseVsJdkTest` compares inflate, deflate, CRC-32, the digests and AES with the JDK's on many inputs, `ZipArchiveTest` the zip reader's entries and bytes with `ZipFile`'s, and `XmlParserTest` the XML parser's tree with the JDK's DOM, node for node, on the test documents and on edge cases (references, CDATA, line ends in attributes, UTF-16). Given a corpus, `-Pofficecanvas.xmlCorpus=<dir>,<dir>...`, both also read every document in it. The web build has no tests of its own yet; after `./gradlew :web:site`, Node.js 22 can run its module (`import { convertPdf } from './officecanvas.mjs'`) on files.
 
 ## Test documents
 

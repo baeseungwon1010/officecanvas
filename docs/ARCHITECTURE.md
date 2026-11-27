@@ -26,7 +26,17 @@ PdfConverter.convert(pdf, output, format)
 
 Everything except `OfficeCanvas`, `OfficeDocument`, `PdfConverter`, `ConvertFormat`, `DocumentFormat` and `OfficeCanvasException` is `internal`.
 
-The module is Kotlin Multiplatform. The converter (`pdf`, `convert`, `base`) is common code in `src/commonMain`, built for Android and for WebAssembly (`wasmJs`, which the `web` module puts in a page); the renderers are Android code in `src/main/java`. Common code uses only the Kotlin standard library: what the JVM used to give (inflate and deflate, CRC-32, MD5, SHA-2, AES, zip) is in `base`, and what only a platform has is asked of it through `base/Platform.kt`: temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each page one page. The browser does the last three not yet, so there drawings and CMYK or masked JPEGs are left out and pages aren't refitted.
+The module is Kotlin Multiplatform:
+
+| Source set | What | Built for |
+|---|---|---|
+| `src/commonMain` | the converter (`pdf`, `convert`), `base` and `xml` | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
+| `src/main/java` (androidMain) | the renderers and their readers, `OfficeCanvas`, the `File`-based `PdfConverter` | Android |
+| `src/wasmJsMain` | the platform hooks for the browser and a `ByteArray`-based `PdfConverter` | WebAssembly |
+
+Common code uses only the Kotlin standard library. What the JVM used to give is in `base`: inflate and deflate, CRC-32, MD5, SHA-2, AES, a zip reader (`ZipArchive`), byte buffers and text helpers; `xml` is a DOM parser with the JVM's names (`Element`, `NodeList`, `getAttribute`...), refusing DTDs. What only a platform has is asked of it through `base/Platform.kt` (`expect`/`actual`): temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each PDF page one page. The browser doesn't do the last three yet, so there drawings and CMYK or masked JPEGs are left out and pages aren't refitted.
+
+The document readers still use the JVM's XML and zip classes and Android's drawing; moving them to common code, behind a drawing interface of their own, is what would let the browser render documents too.
 
 ## Drawing pages
 
@@ -79,6 +89,8 @@ What depends on the device rather than the page is read from the canvas matrix (
 **`ole`**: `Ole2Reader`, the OLE2 / Compound File container shared by `.ppt` and `.hwp` (FAT, mini-FAT, storage tree). It reads streams from the file when asked for rather than loading the file whole; close it when done.
 
 **`metafile`**: players for the vector picture formats Office uses, which `BitmapFactory` can't decode: `EmfRenderer` (EMF), `WmfRenderer` (WMF), `SvgRenderer` (the SVG subset of Office icons), plus `TiffDecoder` (TIFF to BMP) and `MetaText` (text drawn inside metafiles).
+
+**`xml`** (common): `XmlParser` and the DOM it builds; nesting stops at 10,000 levels.
 
 **`util`**: `SafeXml` (XML parsing for untrusted parts: DTDs refused, hardening features requested one at a time because Android's parser rejects the ones it doesn't know, parts capped at 32 MB), `SafeBitmaps` (raster decoding with a pixel budget), `PictureCache` (decoded pictures kept between draws), `DeviceScale` (pixel sizes from the canvas matrix), `PageSource` (a document's pages drawn onto any canvas) and `Limits` (pages, nesting, input size).
 

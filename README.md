@@ -1,16 +1,44 @@
 # OfficeCanvas
 
-Render PowerPoint (`.pptx`, `.ppt`), Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents to Android `Bitmap`s, and convert PDFs into editable Word and Hangul documents, on the device, in plain Kotlin. No native code, no server, no dependencies beyond the Android SDK.
+Office and Hangul documents on Android, and PDFs back into editable documents, in plain Kotlin with no native code, no server and no dependencies beyond the platform.
+
+- **Render** PowerPoint (`.pptx`, `.ppt`), Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents to Android `Bitmap`s, or draw any part of a page at any zoom.
+- **Convert** PDFs into Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents with paragraphs, tables, pictures, headers and footers rebuilt.
+- **In the browser**: the converter also runs as WebAssembly. Try it at [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/); files never leave the browser.
 
 ![Slides rendered by OfficeCanvas next to LibreOffice's rendering of the same .ppt](docs/images/ppt_vs_libreoffice.png)
 
-## Why
+Showing an Office document in an Android app usually means uploading it to a conversion service, shipping a large native office suite, or paying for a commercial SDK; Apache POI draws through `java.awt`, which Android lacks. Slides and Hangul documents make a small renderer possible because they store where everything goes: PowerPoint saves each shape's position, Hangul each line's and each page break. Word saves no layout, so `.docx` is laid out here by a small layout engine of its own.
 
-Showing an Office or Hangul document inside an Android app usually means one of three things: upload it to a conversion service, ship a very large native office suite, or pay for a commercial SDK. The common JVM option, Apache POI, renders slides through `java.awt`, which Android does not have.
+## Installation
 
-Slides and Hangul documents have a property that makes a small renderer possible: every shape, and in Hangul documents every line of text, is stored with its final position. PowerPoint saves absolute coordinates for each shape; Hangul saves where each line starts and where each page breaks. So the job is reading those positions back and drawing them, not re-running a word processor's layout engine. Word documents are the exception: they save no layout, so `.docx` is laid out here, with a small layout engine of its own (see below).
+Releases are built by [JitPack](https://jitpack.io/#baeseungwon1010/officecanvas). In `settings.gradle.kts`:
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
+    }
+}
+```
+
+and in your module:
+
+```kotlin
+dependencies {
+    implementation("com.github.baeseungwon1010:officecanvas:0.6.0")
+}
+```
+
+A commit hash or `main-SNAPSHOT` works as the version too. To build it yourself, run `./gradlew :officecanvas:publishToMavenLocal` and depend on `io.github.baeseungwon1010:officecanvas:0.6.0` from `mavenLocal()`.
+
+Requirements: minSdk 24, Java 17. The AAR is about 3 MB, most of it the bundled fonts.
 
 ## Usage
+
+### Rendering pages
 
 ```kotlin
 val pageCount = OfficeCanvas.render(context, file) { index, bitmap ->
@@ -77,9 +105,9 @@ What it doesn't rebuild:
 
 Conversion runs on the calling thread and holds one page at a time. The `.hwpx` and `.hwp` files have been checked with LibreOffice's H2Orestart filter, with pyhwp, and with this library's own readers, but not yet with Hancom's Hangul.
 
-#### In the browser
+### In the browser
 
-The converter is common Kotlin code, so it also runs as WebAssembly: `./gradlew :web:site` builds a page (`web/build/site`: the page, a worker and the module, about 210 KB compressed) that converts PDFs in the browser, with nothing uploaded and no server. It needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). For now it leaves out vector drawings, CMYK or masked JPEGs, and the second layout that keeps each PDF page to one page.
+The converter is common Kotlin code built for WebAssembly as well. `./gradlew :web:site` builds the page in `web/build/site` (the page, a worker and the module, about 210 KB compressed); it needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). It doesn't yet draw vector art, decode CMYK or masked JPEGs, or lay the result out a second time to keep each PDF page one page. Document rendering is Android only for now.
 
 ### Files from other people
 
@@ -92,34 +120,6 @@ Documents are parsed as if they could be hostile, since they usually come from s
 - A damaged shape, picture or slide is skipped; anything worse, including running out of memory, comes out as `OfficeCanvasException` rather than an `Error`.
 
 `MaliciousInputTest`, `PdfMaliciousInputTest` and `PdfLimitsTest` hold the crafted files these rules were written against.
-
-The `sample` module is a one-screen app: pick a document and its pages appear in a list.
-
-## Installation
-
-Releases are built by [JitPack](https://jitpack.io/#baeseungwon1010/officecanvas). Add its repository in `settings.gradle.kts`:
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven("https://jitpack.io")
-    }
-}
-```
-
-and the dependency in your module:
-
-```kotlin
-dependencies {
-    implementation("com.github.baeseungwon1010:officecanvas:0.6.0")
-}
-```
-
-Any commit hash or `main-SNAPSHOT` works as the version too. To build it yourself instead, run `./gradlew :officecanvas:publishToMavenLocal` and depend on `io.github.baeseungwon1010:officecanvas:0.6.0` from `mavenLocal()`.
-
-Requirements: minSdk 24, Java 17 toolchain. The AAR is about 3 MB, most of it bundled fonts (see below).
 
 ## What is rendered
 
@@ -199,22 +199,41 @@ Office documents are mostly set in Calibri, Arial, Times New Roman and Courier N
 
 ## How close is it
 
-Both slide formats are checked page by page against LibreOffice's PDF output of the same file. For `.pptx`, on 34 real decks (447 slides of lectures, reports and team presentations), the mean per-slide difference score from `tools/compare_render.py` is 1.8; on the first 15 of them it was 6.1 before table styles, theme style references, inherited backgrounds and placeholders, SVG icons and Carlito were added. Most of what remains is Hangul set in different fallback fonts (LibreOffice also spaces Hangul and Latin apart) and 3-D perspective. For `.ppt`, on a 75-slide lecture deck, 64 slides have every text baseline within 6 pt of LibreOffice's; most of the others are text shrunk to fit, which follows PowerPoint's steps rather than LibreOffice's way. Hangul documents were compared the same way on 18 real `.hwp` and 11 `.hwpx` documents (about 170 pages of forms, reports, handbooks and lecture notes) against LibreOffice with the H2Orestart import filter. That reference lays text out again with its own metrics instead of using the saved line positions, so it differs from Hangul too; the comparison is used to find missing features rather than to score. Word documents were compared the same way on 80 real `.docx` files (1,733 pages of forms, write-ups, notes and problem sets): the page count matches LibreOffice's in 45 of them and is within 10 % in 71. Another 65 `.docx` files, the Hangul documents above exported to Word by LibreOffice (text boxes, floating pictures and equations throughout), match in 31 and are within 10 % in 59. PDF conversion is checked by laying the converted `.docx` out again with LibreOffice and comparing it page by page with the PDF itself. On 80 PDFs that LibreOffice exported from real Word documents (1,733 pages), the page count matches in all 80 and the mean difference score is 1.9. On 241 real PDFs of every kind (lecture slides, papers, forms, worksheets, brochures, posters, scans; 4,026 pages), it matches in 227 and is within 10 % in 234, with a mean score of 4.05; slides are set at fixed places in a Word file, as is any page that would run over however tightly it's set, and most of what's left is text in fonts the reference lacks, math set in glyphs with no characters behind them, and gradients. On 105 PDFs never used while tuning the converter (Hangul and PowerPoint files exported by LibreOffice, 1,464 pages), it matches in 93 with a mean score of 3.0. The text read matches PyMuPDF's in 99.5 % of characters. All 241 convert, in 420 seconds together on a desktop JVM (each laid out again to keep its pages to one page each); of the HWPX and HWP made from them, every eighth one opened in LibreOffice opens.
+Every check compares against LibreOffice, a reference rather than ground truth: where PowerPoint and LibreOffice disagree (symbol fonts, automatic numbering), the renderer follows PowerPoint. The difference score is the mean per-page score from `tools/compare_render.py` (lower is closer).
 
-None of these documents are included here, for copyright and privacy reasons. `tools/compare.sh` runs the same comparison on any document; see [docs/TESTING.md](docs/TESTING.md).
+| What | Documents | Result |
+|---|---|---|
+| `.pptx` rendering | 34 real decks, 447 slides | difference score 1.8 (6.1 on the first 15 before table styles, theme references, inherited backgrounds, SVG icons and Carlito) |
+| `.ppt` rendering | a 75-slide lecture deck | every text baseline within 6 pt on 64 slides; most others are text shrunk to fit, which follows PowerPoint's steps |
+| `.hwp`, `.hwpx` rendering | 18 + 11 real documents, about 170 pages | not scored: the reference lays the text out again instead of using Hangul's saved lines, so it is used to find missing features |
+| `.docx` layout | 80 real documents, 1,733 pages | page count equal in 45, within 10 % in 71 |
+| `.docx` layout | 65 Hangul documents exported to Word (text boxes, floating pictures, equations) | page count equal in 31, within 10 % in 59 |
+| PDF → `.docx` | 80 PDFs exported from real Word documents, 1,733 pages | page count equal in all 80, difference score 1.9 |
+| PDF → `.docx` | 241 real PDFs of every kind, 4,026 pages | page count equal in 227, within 10 % in 234, difference score 4.05 |
+| PDF → `.docx` | 105 PDFs never used while tuning, 1,464 pages | page count equal in 93, difference score 3.0 |
 
-LibreOffice is a reference, not ground truth. Where PowerPoint and LibreOffice disagree (symbol fonts, automatic numbering), the renderer follows PowerPoint.
+For PDF conversion the converted file is laid out again by LibreOffice and compared with the PDF's own pages. The text read matches PyMuPDF's in 99.5 % of characters, and all 241 PDFs convert, in 420 seconds together on a desktop JVM. Most of what's left is Hangul in fonts the reference lacks, math set in glyphs with no characters behind them, gradients, and 3-D perspective in slides.
+
+None of these documents are in the repository, for copyright and privacy reasons. `tools/compare.sh` runs the same comparison on any document; see [docs/TESTING.md](docs/TESTING.md).
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): packages, data flow, and where to add a format feature
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): packages, data flow, common and platform code, and where to add a format feature
 - [docs/FORMAT_NOTES.md](docs/FORMAT_NOTES.md): what the files actually contain, and the traps found while reading them
-- [docs/TESTING.md](docs/TESTING.md): test documents, how they're generated, and the comparison tools
+- [docs/TESTING.md](docs/TESTING.md): test documents, hostile input, and the comparison tools
+
+The `sample` module is a one-screen app: pick a document and its pages appear in a list.
 
 ## 한국어 소개
 
-OfficeCanvas는 PPTX·PPT·DOCX·HWPX·HWP 문서를 안드로이드 기기 안에서 바로 이미지로 그리는 Kotlin 라이브러리입니다. 변환 서버나 네이티브 라이브러리 없이 동작합니다. 슬라이드와 한글 문서는 도형·줄의 최종 위치가 파일 안에 저장되어 있어서, 워드프로세서의 레이아웃 엔진을 다시 구현하지 않고도 원본과 거의 같은 모양을 그릴 수 있습니다. HWPX와 HWP는 한글이 저장해 둔 줄 위치(`<hp:lineseg>`, `PARA_LINE_SEG`)와 쪽 나눔을 그대로 사용합니다. 줄 위치를 저장하지 않는 옛 XML 형식(HWPML)으로 저장된 `.hwp`는 직접 줄과 쪽을 나눠 그립니다. Word 문서(`.docx`)도 줄 위치를 저장하지 않으므로 스타일·번호 목록·표·그림·글상자·수식·각주·머리말과 꼬리말을 읽어 직접 줄과 쪽을 나눠 그립니다. `PdfConverter`는 PDF를 고쳐 쓸 수 있는 DOCX·HWPX·HWP 문서로 바꿉니다. 글자를 글꼴의 인코딩으로 읽고, 줄·문단·표(병합된 칸과 테두리 포함)·그림·머리말과 꼬리말을 다시 짭니다. JitPack 저장소를 추가하고 `com.github.baeseungwon1010:officecanvas:0.6.0`을 의존성으로 넣은 뒤, 위의 `OfficeCanvas.render` 한 줄로 사용합니다. 확대한 화면을 선명하게 다시 그리려면 `OfficeCanvas.open`으로 문서를 한 번 열어 두고 `drawPage`로 보이는 부분만 그 배율로 그립니다. 암호가 걸린 문서와 배포용 문서는 암호화되어 있어 열 수 없습니다.
+OfficeCanvas는 PPTX·PPT·DOCX·HWPX·HWP 문서를 안드로이드 기기 안에서 이미지로 그리고, PDF를 고쳐 쓸 수 있는 DOCX·HWPX·HWP 문서로 바꾸는 Kotlin 라이브러리입니다. 서버나 네이티브 라이브러리 없이 동작합니다.
+
+- **문서 그리기**: 슬라이드와 한글 문서는 도형과 줄의 최종 위치가 파일에 저장되어 있어 그 위치를 그대로 읽어 그립니다(HWPX `<hp:lineseg>`, HWP `PARA_LINE_SEG`). 줄 위치를 저장하지 않는 Word 문서와 옛 XML 형식(HWPML) `.hwp`는 직접 줄과 쪽을 나눕니다. `OfficeCanvas.render`로 페이지를 차례로 받거나, `OfficeCanvas.open`으로 한 번 열어 두고 `drawPage`로 화면에 보이는 부분만 원하는 배율로 그립니다.
+- **PDF 변환**: `PdfConverter.convert`가 글자를 글꼴의 인코딩으로 읽고 줄·문단·표(병합된 칸과 테두리 포함)·그림·머리말과 꼬리말을 다시 짜서 DOCX·HWPX·HWP로 씁니다.
+- **웹**: 같은 변환기가 브라우저에서도 돕니다. [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/)에서 써 볼 수 있고, 파일은 브라우저 밖으로 나가지 않습니다.
+- **설치**: JitPack 저장소를 추가하고 `com.github.baeseungwon1010:officecanvas:0.6.0`을 의존성으로 넣습니다. 암호가 걸린 문서와 배포용 문서는 열 수 없습니다.
+- **라이선스**: CC BY-ND 4.0. 상업적 용도를 포함해 누구나 무료로 쓸 수 있고(출처 표시), 수정하거나 옮긴 판을 배포하려면 작성자의 허락이 필요합니다. 수정하지 않은 라이브러리를 앱에 넣어 쓰는 것은 2차 저작물이 아닙니다.
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). The bundled Liberation fonts are under the SIL Open Font License 1.1; see [NOTICE](NOTICE).
+[CC BY-ND 4.0](LICENSE): free for anyone to use, copy and share, commercially too, with credit to "OfficeCanvas by Bae Seungwon". Modified versions, translations and ports may not be shared without the author's permission (ask in an issue). Using the library unmodified in your own software, under whatever license your software has, is not a modification; [NOTICE](NOTICE) spells this out. Versions up to 0.6.0 were released under Apache 2.0 and stay under it. The bundled Liberation and Carlito fonts are under the SIL Open Font License 1.1.

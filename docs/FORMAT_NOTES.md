@@ -24,7 +24,7 @@ A zip of XML parts. Every shape has an absolute position (`<a:xfrm>`, in EMU), s
 - **Tables** take cell fills and text color and weight from their table style (`ppt/tableStyles.xml`; the header row, banded rows, first/last column flags). PowerPoint's default style is referenced by id without being stored, so it's built in. A table with no `<a:tableStyleId>` has no style at all: tableStyles.xml's `def` is only what PowerPoint gives tables inserted later (five of 34 real decks had such tables, white text on a dark slide that a default style made unreadable). Row heights (`<a:tr h>`) are minimums; PowerPoint grows a row to fit its cells' text, and the frame's saved height can be smaller than the rows add up to.
 - **`mc:AlternateContent`** (equations, newer content) is drawn from its `Fallback` branch, usually a picture.
 - **Hidden slides** (`<p:sld show="0">`) are skipped.
-- **Not read.** Charts (LibreOffice draws them from the cached data; nothing here does yet), shadows, glow, soft edges, 3-D rotation and bevels, text highlight, strikethrough, `phClr` outside style references, preset shapes outside the list (drawn as rectangles or ellipses).
+- **Not read.** Scatter, radar and 3-D charts, inner shadows, glow, soft edges, reflections, bevels and 3-D lighting, strikethrough, and preset shapes outside the list (drawn as rectangles or ellipses).
 
 ## PPT (PowerPoint 97–2003)
 

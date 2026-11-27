@@ -1,7 +1,26 @@
 OfficeCanvas
 Copyright 2026 Bae Seungwon
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+OfficeCanvas is licensed under the Creative Commons Attribution-NoDerivatives
+4.0 International License (CC BY-ND 4.0); the full text is in LICENSE and at
+https://creativecommons.org/licenses/by-nd/4.0/legalcode.
+
+In short: anyone may use, copy and share OfficeCanvas for free, including in
+commercial products, as long as it is credited ("OfficeCanvas by Bae Seungwon",
+with a link to https://github.com/baeseungwon1010/officecanvas). Modified
+versions, translations or ports of it may not be shared without the author's
+written permission; ask through the issue tracker.
+
+Using the library unmodified in your own software is not an adaptation of it:
+depending on it, compiling, shrinking or obfuscating it as part of your build,
+and shipping it inside your app or site are all allowed, and your own software
+may be under any license you like. The credit can go wherever your software
+lists the components it uses.
+
+Versions up to and including 0.6.0 were released under the Apache License,
+Version 2.0, and those releases stay under it.
+
+The bundled fonts are not under CC BY-ND but their own licenses:
 
 It bundles the Liberation fonts (Liberation Sans, Liberation Serif,
 Liberation Mono), version 2.1.5, in officecanvas/src/main/assets/officecanvas/fonts.
