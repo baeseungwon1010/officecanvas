@@ -14,8 +14,13 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         publishLibraryVariants("release")
     }
-    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser() }
+    // JitPack publishes the Android library only (-Pofficecanvas.androidOnly): its coordinates
+    // (com.github.baeseungwon1010:officecanvas) take every published module, and an Android app can't
+    // resolve the WebAssembly one. The web build compiles the library from source.
+    if (!providers.gradleProperty("officecanvas.androidOnly").isPresent) {
+        @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+        wasmJs { browser() }
+    }
     sourceSets {
         androidMain { kotlin.srcDir("src/main/java") }
         val androidUnitTest by getting {

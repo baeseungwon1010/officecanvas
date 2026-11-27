@@ -15,4 +15,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "officecanvas"
-include(":officecanvas", ":sample", ":web")
+include(":officecanvas", ":sample")
+// The web version needs the library's WebAssembly target, left out of JitPack's Android-only build.
+if (!providers.gradleProperty("officecanvas.androidOnly").isPresent) include(":web")
