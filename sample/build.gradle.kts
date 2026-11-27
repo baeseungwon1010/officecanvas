@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.baeseungwon1010.officecanvas.sample"
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "0.5.5"
+        versionCode = 12
+        versionName = "0.6.0"
     }
 
     compileOptions {

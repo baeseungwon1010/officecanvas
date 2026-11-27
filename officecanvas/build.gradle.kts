@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.baeseungwon1010"
-version = "0.5.5"
+version = "0.6.0"
 
 kotlin {
     androidTarget {
