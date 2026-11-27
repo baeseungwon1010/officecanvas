@@ -1,11 +1,10 @@
 package io.github.baeseungwon1010.officecanvas.docx
 
-import io.github.baeseungwon1010.officecanvas.util.openZip
+import io.github.baeseungwon1010.officecanvas.hwpx.equationExtent
 import io.github.baeseungwon1010.officecanvas.hwpx.Border
 import io.github.baeseungwon1010.officecanvas.hwpx.BorderFill
 import io.github.baeseungwon1010.officecanvas.hwpx.CharStyle
 import io.github.baeseungwon1010.officecanvas.hwpx.DrawingKind
-import io.github.baeseungwon1010.officecanvas.hwpx.EquationLayout
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxDoc
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxPage
@@ -32,10 +31,7 @@ import io.github.baeseungwon1010.officecanvas.pptx.rels
 import io.github.baeseungwon1010.officecanvas.pptx.xml
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.RecentBytes
-import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
-import io.github.baeseungwon1010.officecanvas.util.readCapped
 import io.github.baeseungwon1010.officecanvas.xml.Element
-import java.io.File
 import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
@@ -69,17 +65,9 @@ internal object DocxParser {
     /** Stands for the document's page count in headers and footers until it is known. */
     private const val PAGE_COUNT_MARK = ''
 
-    fun parse(file: File): HwpxDoc {
-        val zip = try { openZip(file) } catch (e: Exception) { throw ParseException("not a .docx: ${e.message}") }
-        var keep = false
-        try {
-            val doc = Reader(zip).read()
-            keep = true
-            return doc.copy(resources = zip)
-        } finally {
-            if (!keep) zip.close()
-        }
-    }
+    /** The document in [zip], which it keeps to read pictures from when they are drawn (closed through
+     *  [HwpxDoc.resources]); on Android `DocxParser.parse(file)` opens the file. */
+    fun parse(zip: ZipArchive): HwpxDoc = Reader(zip).read().copy(resources = zip)
 
     // ---- properties ---------------------------------------------------------
 
@@ -876,7 +864,7 @@ internal object DocxParser {
                 val style = charStyle(runPropsOf(props.style, runProps(firstRun).over(runProps(mark))))
                 val tree = Omml.parse(math)
                 val sizeHu = (style.sizePt * 100).toLong()
-                val box = try { EquationLayout(style.colorArgb).layout(tree, sizeHu.toFloat()) } catch (e: Exception) { null }
+                val box = try { equationExtent(tree, sizeHu.toFloat(), style.colorArgb) } catch (e: Exception) { null }
                 if (i > 0) out += text.lineBreak(style)
                 if (box == null || box.width <= 0f || box.height <= 0f) continue
                 val h = box.height.toLong().coerceIn(1, 2_000_000)
@@ -1034,7 +1022,7 @@ internal object DocxParser {
             val entry = zip.getEntry(path) ?: return null
             return HwpxElement.ImageEl(0, 0, w, h, zipEntry = null, crop = crop, bytes = {
                 pictures.get(path) {
-                    try { zip.readCapped(entry, SafeBitmaps.MAX_IMAGE_BYTES) } catch (e: Exception) { null }
+                    try { zip.readCapped(entry, Limits.MAX_IMAGE_BYTES) } catch (e: Exception) { null }
                 }
             })
         }

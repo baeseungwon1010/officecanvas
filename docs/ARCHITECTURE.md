@@ -30,13 +30,13 @@ The module is Kotlin Multiplatform:
 
 | Source set | What | Built for |
 |---|---|---|
-| `src/commonMain` | the converter (`pdf`, `convert`); the slide readers (`pptx`, `ppt`) and their model (`slide/SlideModel`); `base`, `xml`, `ole`, and the picture byte wrappers (`metafile/TiffDecoder`, `MetaBytes`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
-| `src/main/java` (androidMain) | the renderers, the Word and Hangul readers, `OfficeCanvas`, and what opens files (`PptxParser.parse(file)`, `Ole2Reader.open(file)`, `openZip`, the `File`-based `PdfConverter`) | Android |
+| `src/commonMain` | the converter (`pdf`, `convert`); every reader (`pptx`, `ppt`, `docx`, `hwp`, `hwpx` but its renderer) and both models (`slide/SlideModel`, `hwpx/HwpxModel`) with the layout for formats that save none (`TextFlow`, `PageFlow`); `base`, `xml`, `ole`, and the picture byte wrappers (`metafile/TiffDecoder`, `MetaBytes`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
+| `src/main/java` (androidMain) | the renderers (`slide/SlideRenderer`, `hwpx/HwpxRenderer`, `EquationLayout`, `metafile`), `OfficeCanvas`, text measuring for layout (`hwpx/Measure.android.kt`), and what opens files (`*Parser.parse(file)`, `Ole2Reader.open(file)`, `openZip`, the `File`-based `PdfConverter`) | Android |
 | `src/wasmJsMain` | the platform hooks for the browser and a `ByteArray`-based `PdfConverter` | WebAssembly |
 
 Common code uses only the Kotlin standard library. What the JVM used to give is in `base`: inflate and deflate, CRC-32, MD5, SHA-2, AES, a zip reader (`ZipArchive`), byte buffers and text helpers; `xml` is a DOM parser with the JVM's names (`Element`, `NodeList`, `getAttribute`...), refusing DTDs. What only a platform has is asked of it through `base/Platform.kt` (`expect`/`actual`): temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each PDF page one page. The browser doesn't do the last three yet, so there drawings and CMYK or masked JPEGs are left out and pages aren't refitted.
 
-The slide readers are common code; the Word and Hangul readers read XML, zip and deflate with common code too, but still measure text through the renderer, which draws with Android's classes. Moving those, and the renderers behind a drawing interface of their own, is what would let the browser render documents too. Besides the hooks above, `Platform.kt` asks for a lock (`locked`, nothing in the browser) and Java's number formats (`formatFixed`, `formatSignificant`, for chart labels).
+All the readers are common code. Laying out Word and HWPML measures text with the platform (`hwpx/Measure.kt`: `spanWidthHu`, `equationExtent`): on Android with the renderer's own faces, so lines break where they are drawn; in the browser with an OffscreenCanvas and the system's faces. The renderers still draw with Android's classes; moving them behind a drawing interface of their own is what would let the browser render documents too. Besides the hooks above, `Platform.kt` asks for a lock (`locked`, nothing in the browser) and Java's number formats (`formatFixed`, `formatSignificant`, for chart labels).
 
 ## Drawing pages
 
@@ -67,7 +67,7 @@ What depends on the device rather than the page is read from the canvas matrix (
 - `PptText`: text atoms, character and paragraph formatting, master text styles, bullets, automatic numbering, tab rulers, symbol fonts.
 - `PptColors`: color schemes and color references.
 
-**`hwpx`**: the model both Hangul formats produce, and its renderer.
+**`hwpx`**: the model both Hangul formats produce, and its renderer. Elements are data classes, so the parsers keep sets of them by identity with `ElementSet` and `ElementMap`, over a serial number each element gets.
 - `HwpxModel.kt`: pages of lines (each a list of styled spans with the line's position, width, baseline and alignment), tables (cells with borders, fill, vertical alignment and their own lines, tables and pictures), pictures (with crop) and drawing objects (outlines with fill, line and text box content; groups as drawings holding drawings), in HWPUNIT (7200 per inch) relative to the body area.
 - `HwpxParser`: OWPML (the HWPX XML).
 - `PageFlow`: splits a section's positioned elements into pages and continues tables and floating objects on the next page.

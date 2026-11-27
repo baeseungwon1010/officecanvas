@@ -1,5 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.hwp
 
+import io.github.baeseungwon1010.officecanvas.base.utf16be
+import io.github.baeseungwon1010.officecanvas.base.utf16le
 import io.github.baeseungwon1010.officecanvas.hwpx.Border
 import io.github.baeseungwon1010.officecanvas.hwpx.BorderFill
 import io.github.baeseungwon1010.officecanvas.hwpx.CharStyle
@@ -18,10 +20,8 @@ import io.github.baeseungwon1010.officecanvas.hwpx.gridSizes
 import io.github.baeseungwon1010.officecanvas.hwpx.widthHu
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
-import io.github.baeseungwon1010.officecanvas.util.readCapped
 import io.github.baeseungwon1010.officecanvas.xml.Element
 import io.github.baeseungwon1010.officecanvas.xml.Node
-import java.io.File
 
 /**
  * HWPML, the XML format older Hangul versions (and some document systems) save
@@ -38,22 +38,19 @@ internal object HwpmlParser {
 
     class ParseException(message: String) : Exception(message)
 
-    /** True when [file] is HWPML: XML whose root is `<HWPML>`. */
-    fun isHwpml(file: File): Boolean {
-        val head = ByteArray(1024)
-        val n = file.inputStream().use { it.read(head) }
+    /** True when the first [n] bytes of a file, [head], begin HWPML: XML whose root is `<HWPML>`. */
+    fun isHwpml(head: ByteArray, n: Int): Boolean {
         if (n < 8) return false
         val text = when {
-            head[0] == 0xFF.toByte() && head[1] == 0xFE.toByte() -> String(head, 2, n - 2, Charsets.UTF_16LE)
-            head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte() -> String(head, 2, n - 2, Charsets.UTF_16BE)
-            else -> String(head, 0, n, Charsets.UTF_8)
-        }.trimStart('﻿', ' ', '\r', '\n', '\t')
+            head[0] == 0xFF.toByte() && head[1] == 0xFE.toByte() -> utf16le(head, 2, n - 2)
+            head[0] == 0xFE.toByte() && head[1] == 0xFF.toByte() -> utf16be(head, 2, n - 2)
+            else -> head.decodeToString(0, n)
+        }.trimStart('\uFEFF', ' ', '\r', '\n', '\t')
         return text.startsWith("<") && "<HWPML" in text
     }
 
-    fun parse(file: File): HwpxDoc {
-        val bytes = file.inputStream().use { it.readCapped(SafeXml.MAX_PART_BYTES) }
-            ?: throw ParseException("the HWPML document is larger than ${SafeXml.MAX_PART_BYTES shr 20} MB")
+    /** The HWPML document in [bytes]; on Android `HwpmlParser.parse(file)` reads the file. */
+    fun parse(bytes: ByteArray): HwpxDoc {
         val root = SafeXml.parse(bytes, namespaceAware = false)?.documentElement
             ?.takeIf { it.tagName == "HWPML" } ?: throw ParseException("not an HWPML document")
         val head = Head(root.child("HEAD"))

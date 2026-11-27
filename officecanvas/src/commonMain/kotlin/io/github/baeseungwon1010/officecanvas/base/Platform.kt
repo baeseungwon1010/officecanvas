@@ -63,6 +63,16 @@ expect open class OutOfMemoryError(message: String?) : Error
 /** [block] holding [lock] where there are threads (Android); just [block] in the browser. */
 internal expect fun <T> locked(lock: Any, block: () -> T): T
 
+/** A number no other call returns in this process (across threads). */
+internal expect fun nextSerial(): Long
+
+/** A value of its own for each thread (Java's ThreadLocal); one value in the browser. */
+internal expect class PerThread<T>(initial: () -> T) {
+    fun get(): T
+    fun set(value: T)
+    fun remove()
+}
+
 /** [x] with [decimals] digits after the point, half up, with "," between thousands when [grouped]
  *  (Java's `%.Nf` and `%,.Nf` in the root locale). */
 internal expect fun formatFixed(x: Double, decimals: Int, grouped: Boolean): String

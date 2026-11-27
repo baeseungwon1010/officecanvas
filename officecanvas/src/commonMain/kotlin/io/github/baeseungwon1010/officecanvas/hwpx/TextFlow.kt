@@ -64,8 +64,8 @@ internal class TextFlow {
 
     /** Measured as drawn; single characters (most Hangul atoms) are remembered. */
     fun measure(text: String, style: CharStyle): Float {
-        if (text.length > 2) return HwpxRenderer.widthHu(Span(text, style))
-        return widths.getOrPut(style to text) { HwpxRenderer.widthHu(Span(text, style)) }
+        if (text.length > 2) return spanWidthHu(Span(text, style))
+        return widths.getOrPut(style to text) { spanWidthHu(Span(text, style)) }
     }
 
     /** Adds [text] as atoms: words with their trailing spaces, and Hangul or Han

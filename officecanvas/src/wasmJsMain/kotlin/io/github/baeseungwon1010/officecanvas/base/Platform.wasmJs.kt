@@ -143,3 +143,16 @@ internal actual fun formatSignificant(x: Double, digits: Int): String {
     }
     return jsFixed(x, digits - 1 - exp)
 }
+
+private var serial = 0L
+
+internal actual fun nextSerial(): Long = ++serial
+
+internal actual class PerThread<T> actual constructor(private val initial: () -> T) {
+    private var value: Any? = NONE
+    @Suppress("UNCHECKED_CAST")
+    actual fun get(): T { if (value === NONE) value = initial(); return value as T }
+    actual fun set(value: T) { this.value = value }
+    actual fun remove() { value = NONE }
+    private object NONE
+}

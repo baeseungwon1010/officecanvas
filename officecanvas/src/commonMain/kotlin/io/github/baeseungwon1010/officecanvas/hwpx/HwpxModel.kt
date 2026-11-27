@@ -1,5 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.hwpx
 
+import io.github.baeseungwon1010.officecanvas.base.nextSerial
+
 /**
  * A parsed .hwpx, already broken into pages of absolutely-positioned pieces.
  *
@@ -102,6 +104,10 @@ internal data class BorderFill(
 internal sealed class HwpxElement {
     abstract val xHu: Long
     abstract val yHu: Long
+
+    /** This object's own number, for sets of elements by identity ([ElementSet]): elements are
+     *  data classes, and two equal ones can be different objects in a document. */
+    internal val serial: Long = nextSerial()
 
     /** One line as Hangul laid it out: where it starts, how wide its column is,
      *  how tall it is and where its baseline sits, and its text in styled spans. */

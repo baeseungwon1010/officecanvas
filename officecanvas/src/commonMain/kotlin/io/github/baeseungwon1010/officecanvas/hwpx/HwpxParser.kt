@@ -1,13 +1,12 @@
 package io.github.baeseungwon1010.officecanvas.hwpx
 
-import io.github.baeseungwon1010.officecanvas.util.openZip
+import io.github.baeseungwon1010.officecanvas.base.PerThread
 import io.github.baeseungwon1010.officecanvas.ppt.bulletGlyph
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
 import io.github.baeseungwon1010.officecanvas.xml.Document
 import io.github.baeseungwon1010.officecanvas.xml.Element as DomElement
 import io.github.baeseungwon1010.officecanvas.xml.Node
-import java.io.File
 import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
@@ -48,7 +47,8 @@ internal object HwpxParser {
         val rightHu: Long = 0, val bottomMarginHu: Long = 0, val headerHu: Long = 0, val footerHu: Long = 0
     )
 
-    fun parse(file: File): HwpxDoc = openZip(file).use { zip ->
+    /** The document in [zip]; on Android `HwpxParser.parse(file)` opens the file. */
+    fun parse(zip: ZipArchive): HwpxDoc = run {
         state.set(State())
         val contentDoc = zip.xml("Contents/content.hpf")
             ?: throw ParseException("not a .hwpx: Contents/content.hpf is missing")
@@ -214,14 +214,14 @@ internal object HwpxParser {
     /** Per-document parsing state (the parser object is shared). */
     private class State {
         /** Elements that begin a line (see PageFlow.add); identity, not equality. */
-        val lineStarts: MutableSet<HwpxElement> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        val lineStarts = ElementSet()
         /** Objects placed by offsets rather than in a line, before and after placing. */
-        val floatingOf = java.util.IdentityHashMap<HwpxElement, Floating>()
-        val placedFloating: MutableSet<HwpxElement> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        val floatingOf = ElementMap<Floating>()
+        val placedFloating = ElementSet()
         /** Placed floating objects that text wraps above and below. */
-        val takingLines: MutableSet<HwpxElement> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        val takingLines = ElementSet()
         /** Placed floating objects positioned from their paragraph. */
-        val fromParagraph: MutableSet<HwpxElement> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        val fromParagraph = ElementSet()
         var bodyXHu = 0L
         var bodyYHu = 0L
         var bodyWidthHu = 42520L
@@ -232,8 +232,8 @@ internal object HwpxParser {
         var outlineNumbering = 0
     }
 
-    private val state = ThreadLocal.withInitial { State() }
-    private val st: State get() = state.get()!!
+    private val state = PerThread { State() }
+    private val st: State get() = state.get()
 
     /** <hh:paraHead numFormat> values, in the order of Hangul's number shapes. */
     private val NUMBER_FORMATS = listOf(
@@ -535,10 +535,10 @@ internal object HwpxParser {
         val colCnt = (tbl.getAttribute("colCnt").toIntOrNull() ?: 0).coerceIn(0, addr("colAddr") + 1)
         if (rowCnt == 0 || colCnt == 0) return null
         val rows = MutableList(rowCnt) { MutableList<TableCell?>(colCnt) { null } }
-        val colWidths = sortedMapOf<Int, Long>()
+        val colWidths = HashMap<Int, Long>()
         val spans = ArrayList<GridSpan>()
         val rowSpans = ArrayList<GridSpan>()
-        val rowHeights = sortedMapOf<Int, Long>()
+        val rowHeights = HashMap<Int, Long>()
 
         // <hp:tc> sits inside <hp:tr> (one per row), not directly under <hp:tbl>.
         for (tc in tcs) {

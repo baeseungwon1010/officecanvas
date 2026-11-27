@@ -1,5 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.pdf
 
+import io.github.baeseungwon1010.officecanvas.docx.parse
+import io.github.baeseungwon1010.officecanvas.hwp.parse
 import io.github.baeseungwon1010.officecanvas.ole.open
 import io.github.baeseungwon1010.officecanvas.ConvertFormat
 import io.github.baeseungwon1010.officecanvas.OfficeCanvasException

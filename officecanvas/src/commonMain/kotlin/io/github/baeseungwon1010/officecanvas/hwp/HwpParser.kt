@@ -1,6 +1,5 @@
 package io.github.baeseungwon1010.officecanvas.hwp
 
-import io.github.baeseungwon1010.officecanvas.ole.open
 import io.github.baeseungwon1010.officecanvas.hwpx.Border
 import io.github.baeseungwon1010.officecanvas.hwpx.BorderFill
 import io.github.baeseungwon1010.officecanvas.hwpx.CharStyle
@@ -36,11 +35,11 @@ import io.github.baeseungwon1010.officecanvas.hwpx.shiftedBy
 import io.github.baeseungwon1010.officecanvas.hwpx.spansOf
 import io.github.baeseungwon1010.officecanvas.hwpx.inlineSpan
 import io.github.baeseungwon1010.officecanvas.hwpx.TableCell
+import io.github.baeseungwon1010.officecanvas.hwpx.ElementMap
+import io.github.baeseungwon1010.officecanvas.hwpx.ElementSet
 import io.github.baeseungwon1010.officecanvas.ole.Ole2Reader
 import io.github.baeseungwon1010.officecanvas.util.RecentBytes
 import io.github.baeseungwon1010.officecanvas.util.Limits
-import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
-import java.io.File
 import io.github.baeseungwon1010.officecanvas.base.Inflate
 
 /**
@@ -107,7 +106,7 @@ internal object HwpParser {
     /** A stream larger than this once inflated is not read. */
     private const val MAX_STREAM_BYTES = 64 shl 20
 
-    private val SIGNATURE = "HWP Document File".toByteArray(Charsets.US_ASCII)
+    private val SIGNATURE = "HWP Document File".encodeToByteArray()
 
     /** True when [ole] holds a Hangul 5.0 document. */
     fun isHwp(ole: Ole2Reader): Boolean {
@@ -115,23 +114,8 @@ internal object HwpParser {
         return header.size >= 40 && SIGNATURE.indices.all { header[it] == SIGNATURE[it] }
     }
 
-    fun parse(file: File): HwpxDoc {
-        val ole = try {
-            Ole2Reader.open(file)
-        } catch (e: Ole2Reader.FormatException) {
-            throw ParseException("not a .hwp: ${e.message}", e)
-        }
-        // The file stays open while pictures may be drawn (they are read from it
-        // then); OfficeCanvas closes it through HwpxDoc.resources.
-        var keep = false
-        try {
-            return parse(ole).also { keep = it.resources != null }
-        } finally {
-            if (!keep) ole.close()
-        }
-    }
-
-    private fun parse(ole: Ole2Reader): HwpxDoc {
+    /** The document in [ole]; on Android `HwpParser.parse(file)` opens the file. */
+    internal fun parse(ole: Ole2Reader): HwpxDoc {
         if (!isHwp(ole)) throw ParseException("not a .hwp: missing HWP FileHeader")
         val header = Bytes(ole.readStream("FileHeader")!!)
         val flags = header.u32(36)
@@ -153,14 +137,14 @@ internal object HwpParser {
         val doc = fromStreams(docInfo, sections.asSequence().map { stream(it) }) { id, ext, compression ->
             val deflate = when (compression) { 1 -> true; 2 -> false; else -> compressed }
             val path = listOf(ext, ext.lowercase(), ext.uppercase()).distinct()
-                .map { "BinData/BIN%04X.%s".format(id, it) }.firstOrNull { ole.hasStream(it) } ?: return@fromStreams null
+                .map { "BinData/BIN" + (id.toLong() and 0xFFFFFFFFL).toString(16).uppercase().padStart(4, '0') + "." + it }.firstOrNull { ole.hasStream(it) } ?: return@fromStreams null
             pictures = true
             // Read (and inflated) when drawn; a logo on every page only once.
             return@fromStreams {
                 recent.get(path) {
                     try {
                         ole.readStream(path)?.let { if (deflate) inflate(it) ?: it else it }
-                    } catch (e: java.io.IOException) {
+                    } catch (e: Exception) {
                         null // the file was closed or can't be read any more
                     }
                 }
@@ -183,7 +167,7 @@ internal object HwpParser {
         fun picture(binItem: Int): (() -> ByteArray?)? = pictures.getOrPut(binItem) {
             val bin = info.binData.getOrNull(binItem - 1)?.takeIf { it.id >= 0 } ?: return@getOrPut null
             val load = binData(bin.id, bin.ext, bin.compression) ?: return@getOrPut null
-            { load()?.takeIf { it.size <= SafeBitmaps.MAX_IMAGE_BYTES } }
+            { load()?.takeIf { it.size <= Limits.MAX_IMAGE_BYTES } }
         }
 
         val pages = mutableListOf<HwpxPage>()
@@ -224,10 +208,10 @@ internal object HwpParser {
         fun u16(o: Int): Int = u8(o) or (u8(o + 1) shl 8)
         fun i16(o: Int): Int = u16(o).toShort().toInt()
         fun u32(o: Int): Int = u16(o) or (u16(o + 2) shl 16)
-        fun f64(o: Int): Double = java.lang.Double.longBitsToDouble((u32(o).toLong() and 0xFFFFFFFFL) or (u32(o + 4).toLong() shl 32))
+        fun f64(o: Int): Double = Double.fromBits((u32(o).toLong() and 0xFFFFFFFFL) or (u32(o + 4).toLong() shl 32))
         fun utf16(o: Int, chars: Int): String {
             val n = chars.coerceIn(0, ((size - o) / 2).coerceAtLeast(0))
-            return String(CharArray(n) { u16(o + 2 * it).toChar() })
+            return CharArray(n) { u16(o + 2 * it).toChar() }.concatToString()
         }
     }
 
@@ -240,7 +224,7 @@ internal object HwpParser {
         fun all(tag: Int) = children.filter { it.tag == tag }
 
         /** The control id of a CTRL_HEADER, as the four characters it spells ("tbl "). */
-        val ctrlId: String get() = String(CharArray(4) { body.u8(3 - it).toChar() })
+        val ctrlId: String get() = CharArray(4) { body.u8(3 - it).toChar() }.concatToString()
 
         companion object {
             fun tree(b: Bytes): List<Record> {
@@ -678,15 +662,15 @@ internal object HwpParser {
             val vertRel: Int, val horzRel: Int, val vertOffset: Long, val horzOffset: Long,
             val takesLines: Boolean, val keepsBelowAnchor: Boolean
         )
-        private val floatingOf = java.util.IdentityHashMap<HwpxElement, Floating>()
+        private val floatingOf = ElementMap<Floating>()
         /** Elements that begin a line (see PageFlow.add). */
-        private val lineStarts = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<HwpxElement, Boolean>())
+        private val lineStarts = ElementSet()
         /** Floating objects once placed. */
-        private val placedFloating = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<HwpxElement, Boolean>())
+        private val placedFloating = ElementSet()
         /** Placed floating objects that text wraps above and below. */
-        private val takingLines = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<HwpxElement, Boolean>())
+        private val takingLines = ElementSet()
         /** Placed floating objects positioned from their paragraph. */
-        private val fromParagraph = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<HwpxElement, Boolean>())
+        private val fromParagraph = ElementSet()
 
         /** A table or picture control; null for every other kind. */
         private fun control(ctrl: Record, depth: Int): HwpxElement? {

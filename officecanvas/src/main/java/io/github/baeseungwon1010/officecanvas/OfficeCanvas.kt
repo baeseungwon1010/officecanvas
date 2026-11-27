@@ -1,5 +1,9 @@
 package io.github.baeseungwon1010.officecanvas
 
+import io.github.baeseungwon1010.officecanvas.docx.parse
+import io.github.baeseungwon1010.officecanvas.hwp.isHwpml
+import io.github.baeseungwon1010.officecanvas.hwp.parse
+import io.github.baeseungwon1010.officecanvas.hwpx.parse
 import io.github.baeseungwon1010.officecanvas.ppt.parse
 import io.github.baeseungwon1010.officecanvas.pptx.parse
 import android.content.Context

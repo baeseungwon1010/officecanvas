@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.base
 
+import io.github.baeseungwon1010.officecanvas.docx.parse
 import io.github.baeseungwon1010.officecanvas.pdf.PdfShape
 import java.io.File
 import java.nio.charset.Charset
@@ -177,3 +178,14 @@ internal actual fun formatFixed(x: Double, decimals: Int, grouped: Boolean): Str
     String.format(java.util.Locale.ROOT, if (grouped) "%,.${decimals}f" else "%.${decimals}f", x)
 
 internal actual fun formatSignificant(x: Double, digits: Int): String = "%.${digits}g".format(java.util.Locale.ROOT, x)
+
+private val serials = java.util.concurrent.atomic.AtomicLong()
+
+internal actual fun nextSerial(): Long = serials.incrementAndGet()
+
+internal actual class PerThread<T> actual constructor(initial: () -> T) {
+    private val local = ThreadLocal.withInitial(initial)
+    actual fun get(): T = local.get()
+    actual fun set(value: T) = local.set(value)
+    actual fun remove() = local.remove()
+}
