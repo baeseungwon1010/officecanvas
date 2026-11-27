@@ -1,13 +1,9 @@
 package io.github.baeseungwon1010.officecanvas.ole
 
-import io.github.baeseungwon1010.officecanvas.util.Limits
-import java.io.ByteArrayOutputStream
-import java.io.Closeable
-import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.channels.FileChannel
+import io.github.baeseungwon1010.officecanvas.base.BitSet
+import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
+import io.github.baeseungwon1010.officecanvas.base.ByteSource
+import io.github.baeseungwon1010.officecanvas.base.utf16le
 
 /**
  * Minimal reader for the OLE2/CFB (Compound File Binary) container format —
@@ -18,19 +14,19 @@ import java.nio.channels.FileChannel
  * Spec: [MS-CFB] (Microsoft's own published Compound File Binary spec).
  *
  * Only the header, the FAT and the directory are read when the file is opened;
- * a stream is read from the file when it is asked for (positional reads, a run of
- * consecutive sectors at a time), so a large file is never held in memory whole.
+ * a stream is read from the file when it is asked for (a run of consecutive
+ * sectors at a time), so a large file is never held in memory whole. On Android
+ * `Ole2Reader.open(file)` reads through a mapping of the file.
  */
-internal class Ole2Reader private constructor(private val channel: FileChannel) : Closeable {
+internal class Ole2Reader(private val src: ByteSource) : AutoCloseable {
 
     class FormatException(message: String) : Exception(message)
 
-    private val fileSize = channel.size()
+    private val fileSize = src.size.toLong()
     /** The 512-byte header; every other part is read from the file as needed. */
     private val header = read(0, 512)
-    private val buf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
-    private fun readShort(offset: Int): Int = buf.getShort(offset).toInt() and 0xFFFF
-    private fun readInt(offset: Int): Int = buf.getInt(offset)
+    private fun readShort(offset: Int): Int = header.le16(offset)
+    private fun readInt(offset: Int): Int = header.le32(offset)
 
     private val sectorSize: Int
     /** Whole sectors present in the file after the header. */
@@ -50,39 +46,20 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         private val SIGNATURE = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte())
         private const val FREESECT = -1
         private const val ENDOFCHAIN = -2
-
-        /** Opens [file], reading only its header, FAT and directory; streams are
-         *  read from the file when asked for, so the whole file is never held in
-         *  memory at once. Close the reader when done. */
-        fun open(file: File): Ole2Reader {
-            if (file.length() > Limits.MAX_PPT_BYTES) throw FormatException("file too large: ${file.length()} bytes")
-            val channel = RandomAccessFile(file, "r").channel
-            return try {
-                Ole2Reader(channel)
-            } catch (e: Throwable) {
-                channel.close()
-                throw e
-            }
-        }
     }
 
-    override fun close() = channel.close()
+    override fun close() = src.close()
 
     /** [length] bytes at [offset], or fewer when the file ends first. */
     private fun read(offset: Long, length: Int): ByteArray {
         val n = (fileSize - offset).coerceIn(0, length.toLong()).toInt()
-        val out = ByteArray(n)
-        val bb = ByteBuffer.wrap(out)
-        while (bb.hasRemaining()) {
-            if (channel.read(bb, offset + bb.position()) < 0) break
-        }
-        return out
+        return if (n == 0) ByteArray(0) else src.copy(offset.toInt(), n)
     }
 
     /** One FAT or DIFAT sector as 32-bit values. */
     private fun sectorInts(sector: Int): IntArray {
-        val b = ByteBuffer.wrap(read(sectorOffset(sector), sectorSize)).order(ByteOrder.LITTLE_ENDIAN)
-        return IntArray(b.remaining() / 4) { b.getInt(it * 4) }
+        val b = read(sectorOffset(sector), sectorSize)
+        return IntArray(b.size / 4) { b.le32(it * 4) }
     }
 
     init {
@@ -114,7 +91,7 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         // a huge allocation or an endless loop.
         var difatSector = firstDifatSector
         var remainingDifat = minOf(numDifatSectors, sectorCount)
-        val seenDifat = java.util.BitSet()
+        val seenDifat = BitSet()
         while (difatSector in 0 until sectorCount && !seenDifat[difatSector] && remainingDifat > 0) {
             seenDifat.set(difatSector)
             val entries = sectorInts(difatSector)
@@ -141,7 +118,6 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         // Directory entries (128 bytes each): name, type, sibling and child ids,
         // first sector and size.
         val dirBytes = readChain(firstDirSector, -1)
-        val dirBuf = ByteBuffer.wrap(dirBytes).order(ByteOrder.LITTLE_ENDIAN)
         val entryCount = dirBytes.size / 128
         var rootFirstSector = ENDOFCHAIN
         var rootSize = 0L
@@ -149,20 +125,20 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         val dirs = ArrayList<Dir?>(entryCount)
         for (i in 0 until entryCount) {
             val off = i * 128
-            val nameLenBytes = dirBuf.getShort(off + 64).toInt() and 0xFFFF
+            val nameLenBytes = dirBytes.le16(off + 64)
             if (nameLenBytes <= 0 || nameLenBytes > 64) { dirs += null; continue }
             // nameLenBytes counts the trailing null terminator; the actual name is
             // one UTF-16 code unit (2 bytes) shorter.
-            val name = String(dirBytes, off, (nameLenBytes - 2).coerceAtLeast(0), Charsets.UTF_16LE)
-            dirs += Dir(name, dirBytes[off + 66].toInt(), dirBuf.getInt(off + 68), dirBuf.getInt(off + 72),
-                dirBuf.getInt(off + 76), dirBuf.getInt(off + 116), dirBuf.getLong(off + 120))
+            val name = utf16le(dirBytes, off, (nameLenBytes - 2).coerceAtLeast(0))
+            dirs += Dir(name, dirBytes[off + 66].toInt(), dirBytes.le32(off + 68), dirBytes.le32(off + 72),
+                dirBytes.le32(off + 76), dirBytes.le32(off + 116), dirBytes.le64(off + 120))
         }
         dirs.firstOrNull { it?.type == 5 }?.let { rootFirstSector = it.start; rootSize = it.size } // root: owns the mini stream
 
         // Storages form a tree: each storage's children are a binary tree of
         // siblings (left/right) hanging off its child id. Streams are recorded by
         // their full path ("BodyText/Section0") and, for top-level ones, by name.
-        val seen = java.util.BitSet()
+        val seen = BitSet()
         fun walk(id: Int, prefix: String) {
             if (id !in dirs.indices || seen[id]) return
             seen.set(id)
@@ -176,12 +152,11 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         }
         dirs.indexOfFirst { it?.type == 5 }.takeIf { it >= 0 }?.let { root -> seen.set(root); walk(dirs[root]!!.child, "") }
         // Fall back to every stream by bare name when the tree is damaged.
-        for (d in dirs) if (d != null && d.type == 2) streams.putIfAbsent(d.name, Entry(d.start, d.size))
+        for (d in dirs) if (d != null && d.type == 2) if (d.name !in streams) streams[d.name] = Entry(d.start, d.size)
 
         miniFat = if (numMiniFatSectors > 0 && rootFirstSector != ENDOFCHAIN) {
             val miniFatBytes = readChain(firstMiniFatSector, -1)
-            val mb = ByteBuffer.wrap(miniFatBytes).order(ByteOrder.LITTLE_ENDIAN)
-            IntArray(miniFatBytes.size / 4) { mb.getInt(it * 4) }
+            IntArray(miniFatBytes.size / 4) { miniFatBytes.le32(it * 4) }
         } else {
             IntArray(0)
         }
@@ -216,7 +191,7 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         // Walk the chain to the sector holding [offset], then read on from there.
         val skip = offset / sectorSize
         var sector = entry.firstSector
-        val seen = java.util.BitSet()
+        val seen = BitSet()
         var k = 0L
         while (k < skip && sector in 0 until sectorCount && !seen[sector]) {
             seen.set(sector)
@@ -247,7 +222,7 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
     private fun readChain(firstSector: Int, knownSize: Long): ByteArray {
         val chain = ArrayList<Int>()
         var sector = firstSector
-        val seen = java.util.BitSet() // a cyclic chain must not hang or grow forever
+        val seen = BitSet() // a cyclic chain must not hang or grow forever
         val wanted = if (knownSize >= 0) (knownSize + sectorSize - 1) / sectorSize else Long.MAX_VALUE
         while (sector in 0 until sectorCount && !seen[sector] && chain.size < wanted) {
             seen.set(sector)
@@ -280,9 +255,9 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
      *  instead of getting real sectors of their own. */
     private fun readMiniChain(firstSector: Int, size: Long): ByteArray {
         val miniStreamBytes = miniStream
-        val out = ByteArrayOutputStream()
+        val out = ByteBuilder()
         var sector = firstSector
-        val seen = java.util.BitSet()
+        val seen = BitSet()
         while (sector >= 0 && sector < miniStreamBytes.size / MINI_SECTOR_SIZE && !seen[sector]) {
             seen.set(sector)
             val off = sector * MINI_SECTOR_SIZE
@@ -294,3 +269,7 @@ internal class Ole2Reader private constructor(private val channel: FileChannel) 
         return if (size in 0..all.size.toLong()) all.copyOf(size.toInt()) else all
     }
 }
+
+private fun ByteArray.le16(i: Int): Int = (this[i].toInt() and 0xFF) or ((this[i + 1].toInt() and 0xFF) shl 8)
+private fun ByteArray.le32(i: Int): Int = le16(i) or (le16(i + 2) shl 16)
+private fun ByteArray.le64(i: Int): Long = (le32(i).toLong() and 0xFFFFFFFFL) or (le32(i + 4).toLong() shl 32)

@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.pdf
 
+import io.github.baeseungwon1010.officecanvas.ole.open
 import io.github.baeseungwon1010.officecanvas.ConvertFormat
 import io.github.baeseungwon1010.officecanvas.OfficeCanvasException
 import io.github.baeseungwon1010.officecanvas.PdfConverter

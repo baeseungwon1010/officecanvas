@@ -30,7 +30,7 @@ The module is Kotlin Multiplatform:
 
 | Source set | What | Built for |
 |---|---|---|
-| `src/commonMain` | the converter (`pdf`, `convert`), `base` and `xml` | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
+| `src/commonMain` | the converter (`pdf`, `convert`), `base`, `xml` and the OLE2 reader (`ole`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
 | `src/main/java` (androidMain) | the renderers and their readers, `OfficeCanvas`, the `File`-based `PdfConverter` | Android |
 | `src/wasmJsMain` | the platform hooks for the browser and a `ByteArray`-based `PdfConverter` | WebAssembly |
 
@@ -86,7 +86,7 @@ What depends on the device rather than the page is read from the canvas matrix (
 
 **`convert`**: rebuilding and writing documents. `PdfLayout` turns a page's content into a `ConvPage` (`ConvModel`: paragraphs of styled runs, tables, pictures, header and footer); `DocxWriter`, `HwpxWriter` and `HwpWriter` write those pages as they come (`PageSink`), with `PlainZip` and `CfbWriter` for the containers. `PdfConverter` makes two light passes first (headers and footers, margins) and then one per page.
 
-**`ole`**: `Ole2Reader`, the OLE2 / Compound File container shared by `.ppt` and `.hwp` (FAT, mini-FAT, storage tree). It reads streams from the file when asked for rather than loading the file whole; close it when done.
+**`ole`** (common): `Ole2Reader`, the OLE2 / Compound File container shared by `.ppt` and `.hwp` (FAT, mini-FAT, storage tree). It reads streams from its source when asked for rather than loading the file whole (on Android `Ole2Reader.open(file)` maps the file); close it when done.
 
 **`metafile`**: players for the vector picture formats Office uses, which `BitmapFactory` can't decode: `EmfRenderer` (EMF), `WmfRenderer` (WMF), `SvgRenderer` (the SVG subset of Office icons), plus `TiffDecoder` (TIFF to BMP) and `MetaText` (text drawn inside metafiles).
 

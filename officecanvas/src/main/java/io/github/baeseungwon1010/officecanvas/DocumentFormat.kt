@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas
 
+import io.github.baeseungwon1010.officecanvas.ole.open
 import io.github.baeseungwon1010.officecanvas.util.openZip
 import io.github.baeseungwon1010.officecanvas.hwp.HwpParser
 import io.github.baeseungwon1010.officecanvas.hwp.HwpmlParser

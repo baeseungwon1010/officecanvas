@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.hwp
 
+import io.github.baeseungwon1010.officecanvas.ole.open
 import io.github.baeseungwon1010.officecanvas.hwpx.Border
 import io.github.baeseungwon1010.officecanvas.hwpx.BorderFill
 import io.github.baeseungwon1010.officecanvas.hwpx.CharStyle

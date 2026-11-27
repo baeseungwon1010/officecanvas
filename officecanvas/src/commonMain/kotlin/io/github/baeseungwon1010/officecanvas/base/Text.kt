@@ -66,3 +66,9 @@ internal fun DoubleArray.binarySearchOf(key: Double): Int {
     }
     return -(lo + 1)
 }
+
+/** UTF-16LE bytes as text (an odd last byte dropped). */
+internal fun utf16le(b: ByteArray, off: Int = 0, len: Int = b.size - off): String {
+    val c = CharArray(len / 2) { ((b[off + 2 * it].toInt() and 0xFF) or ((b[off + 2 * it + 1].toInt() and 0xFF) shl 8)).toChar() }
+    return c.concatToString()
+}

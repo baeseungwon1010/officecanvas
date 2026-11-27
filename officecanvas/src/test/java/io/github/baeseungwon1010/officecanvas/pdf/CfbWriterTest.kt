@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.pdf
 
+import io.github.baeseungwon1010.officecanvas.ole.open
 import io.github.baeseungwon1010.officecanvas.convert.CfbWriter
 import io.github.baeseungwon1010.officecanvas.ole.Ole2Reader
 import org.junit.Assert.assertArrayEquals
