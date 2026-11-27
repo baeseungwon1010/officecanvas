@@ -5,8 +5,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import io.github.baeseungwon1010.officecanvas.xml.Element
+import io.github.baeseungwon1010.officecanvas.xml.Node
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
 import kotlin.math.PI
 import kotlin.math.abs

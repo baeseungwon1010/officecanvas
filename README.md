@@ -113,7 +113,7 @@ The converter is common Kotlin code built for WebAssembly as well. `./gradlew :w
 
 Documents are parsed as if they could be hostile, since they usually come from someone else:
 
-- XML parts that carry a DTD are refused, so entity expansion and external entities are closed whichever XML parser the platform provides.
+- XML is read by the library's own parser, the same on every platform, and parts that carry a DTD are refused, so there is no entity expansion and no external entity.
 - Sizes and counts read from a file are checked against the data actually present before anything is allocated, every chain or loop in a file is followed at most once, nesting stops at 32 levels, decoded pictures are subsampled to at most 16 million pixels, and output stops at 1000 pages.
 - Work that grows with what a file repeats is bounded: content run per PDF page, streams and pictures decoded once a page however often they are drawn, tables of at most 10,000 cells, dashed lines of at most 20,000 dashes.
 - PDF JPEG data is copied into a converted document only when it is a JPEG, and only up to its end; converted documents are written out page by page rather than held in memory.

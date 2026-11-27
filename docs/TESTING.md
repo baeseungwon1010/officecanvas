@@ -59,7 +59,7 @@ Beyond those, `FuzzTool` renders randomly damaged copies of the sample documents
 
 About 15,000 damaged copies over four seeds found nothing to report; once fonts were loaded, the slowest took 0.4 s. `FuzzTool.fuzzPdf` does the same for `PdfConverter` with the PDF samples, converting each damaged copy to DOCX, HWPX and HWP in turn; about 2,000 copies found nothing to report.
 
-`AndroidXmlParserTest` parses the sample documents with Android's own XML parser (shipped in Robolectric's android-all), because the JDK parser unit tests otherwise use accepts hardening options that Android's rejects.
+`SafeXmlTest` checks that a part with a DTD (in UTF-8 or UTF-16) and broken XML come back as nothing rather than an exception. The readers no longer use the platform's XML parser, whose hardening options once differed between the JDK and Android (Android's rejected them all, and every part failed to parse on devices while the tests passed).
 
 ## Rendering on a device
 

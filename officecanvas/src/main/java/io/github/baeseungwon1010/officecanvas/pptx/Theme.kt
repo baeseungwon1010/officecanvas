@@ -2,8 +2,8 @@ package io.github.baeseungwon1010.officecanvas.pptx
 
 import io.github.baeseungwon1010.officecanvas.slide.Gradient
 import io.github.baeseungwon1010.officecanvas.slide.Shadow
-import org.w3c.dom.Element
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.xml.Element
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -61,7 +61,7 @@ internal class Theme(
         val DEFAULT_MAP = mapOf("bg1" to "lt1", "tx1" to "dk1", "bg2" to "lt2", "tx2" to "dk2")
         val EMPTY = Theme(emptyMap(), DEFAULT_MAP, null, null, null, null, emptyList(), emptyList(), emptyList())
 
-        fun load(zip: ZipFile, path: String): Theme {
+        fun load(zip: ZipArchive, path: String): Theme {
             val elements = zip.xml(path)?.first(NS_A, "themeElements") ?: return EMPTY
             val colors = mutableMapOf<String, Int>()
             elements.child(NS_A, "clrScheme")?.children()?.forEach { slot ->
@@ -88,7 +88,7 @@ internal class Theme(
             val attrs = node.attributes
             for (i in 0 until attrs.length) {
                 val a = attrs.item(i)
-                if (a.namespaceURI == null) map[a.nodeName] = a.nodeValue
+                if (a.namespaceURI == null) map[a.nodeName] = a.value
             }
             return map.takeIf { it.isNotEmpty() }
         }

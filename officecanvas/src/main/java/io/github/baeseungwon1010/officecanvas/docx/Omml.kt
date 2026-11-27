@@ -2,7 +2,7 @@ package io.github.baeseungwon1010.officecanvas.docx
 
 import io.github.baeseungwon1010.officecanvas.hwpx.EqNode
 import io.github.baeseungwon1010.officecanvas.pptx.children
-import org.w3c.dom.Element
+import io.github.baeseungwon1010.officecanvas.xml.Element
 
 /**
  * Word's equations (Office Math, `<m:oMath>`) as the equation tree the Hangul
@@ -100,7 +100,7 @@ internal object Omml {
         "oMath", "oMathPara" -> row(c, depth, upright)
         // Properties and anything unknown: properties draw nothing; an unknown
         // structure is read for the text in it.
-        else -> if (c.localName.endsWith("Pr")) null else row(c, depth, upright)
+        else -> if (c.localName.orEmpty().endsWith("Pr")) null else row(c, depth, upright)
     }
 
     /** "lim" and the like with limits under or over them; anything else as scripts. */

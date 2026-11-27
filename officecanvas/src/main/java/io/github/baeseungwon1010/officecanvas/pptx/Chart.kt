@@ -7,8 +7,8 @@ import io.github.baeseungwon1010.officecanvas.slide.PathOp
 import io.github.baeseungwon1010.officecanvas.slide.Run
 import io.github.baeseungwon1010.officecanvas.slide.TextBody
 import io.github.baeseungwon1010.officecanvas.slide.VAnchor
-import org.w3c.dom.Document
-import org.w3c.dom.Element as DomElement
+import io.github.baeseungwon1010.officecanvas.xml.Document
+import io.github.baeseungwon1010.officecanvas.xml.Element as DomElement
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos

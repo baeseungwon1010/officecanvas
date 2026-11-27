@@ -123,7 +123,7 @@ object OfficeCanvas {
     }
 
     /** [pages] closing [resources] (the open file a model reads pictures from) along with itself. */
-    private inline fun withResources(resources: java.io.Closeable?, pages: () -> PageSource): PageSource {
+    private inline fun withResources(resources: AutoCloseable?, pages: () -> PageSource): PageSource {
         val p = try { pages() } catch (e: Throwable) { resources?.close(); throw e }
         if (resources == null) return p
         return object : PageSource by p {

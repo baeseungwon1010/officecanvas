@@ -36,7 +36,7 @@ The module is Kotlin Multiplatform:
 
 Common code uses only the Kotlin standard library. What the JVM used to give is in `base`: inflate and deflate, CRC-32, MD5, SHA-2, AES, a zip reader (`ZipArchive`), byte buffers and text helpers; `xml` is a DOM parser with the JVM's names (`Element`, `NodeList`, `getAttribute`...), refusing DTDs. What only a platform has is asked of it through `base/Platform.kt` (`expect`/`actual`): temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each PDF page one page. The browser doesn't do the last three yet, so there drawings and CMYK or masked JPEGs are left out and pages aren't refitted.
 
-The document readers still use the JVM's XML and zip classes and Android's drawing; moving them to common code, behind a drawing interface of their own, is what would let the browser render documents too.
+The document readers already read XML, zip and deflate with this common code, but they still draw, measure text and decode pictures with Android's classes, and some read files through `java.io`; moving them to common code, behind a drawing interface of their own, is what would let the browser render documents too.
 
 ## Drawing pages
 
@@ -92,7 +92,7 @@ What depends on the device rather than the page is read from the canvas matrix (
 
 **`xml`** (common): `XmlParser` and the DOM it builds; nesting stops at 10,000 levels.
 
-**`util`**: `SafeXml` (XML parsing for untrusted parts: DTDs refused, hardening features requested one at a time because Android's parser rejects the ones it doesn't know, parts capped at 32 MB), `SafeBitmaps` (raster decoding with a pixel budget), `PictureCache` (decoded pictures kept between draws), `DeviceScale` (pixel sizes from the canvas matrix), `PageSource` (a document's pages drawn onto any canvas) and `Limits` (pages, nesting, input size).
+**`util`**: `SafeXml` (XML parsing for untrusted parts with `xml.XmlParser`: DTDs refused, parts capped at 32 MB; `openZip` opens a document as a `ZipArchive` over a mapping of the file), `SafeBitmaps` (raster decoding with a pixel budget), `PictureCache` (decoded pictures kept between draws), `DeviceScale` (pixel sizes from the canvas matrix), `PageSource` (a document's pages drawn onto any canvas) and `Limits` (pages, nesting, input size).
 
 ## Memory
 

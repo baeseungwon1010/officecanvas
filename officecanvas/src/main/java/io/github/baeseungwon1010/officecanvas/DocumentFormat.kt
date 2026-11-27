@@ -1,10 +1,11 @@
 package io.github.baeseungwon1010.officecanvas
 
+import io.github.baeseungwon1010.officecanvas.util.openZip
 import io.github.baeseungwon1010.officecanvas.hwp.HwpParser
 import io.github.baeseungwon1010.officecanvas.hwp.HwpmlParser
 import io.github.baeseungwon1010.officecanvas.ole.Ole2Reader
 import java.io.File
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /** The document types OfficeCanvas can render. */
 enum class DocumentFormat {
@@ -46,7 +47,7 @@ enum class DocumentFormat {
         }
 
         private fun detectZip(file: File): DocumentFormat? = try {
-            ZipFile(file).use { zip ->
+            openZip(file).use { zip ->
                 when {
                     zip.getEntry("ppt/presentation.xml") != null -> PPTX
                     zip.getEntry("Contents/content.hpf") != null -> HWPX
@@ -54,7 +55,7 @@ enum class DocumentFormat {
                     else -> null
                 }
             }
-        } catch (e: java.io.IOException) {
+        } catch (e: Exception) {  // not a zip, or not readable
             null
         }
 

@@ -7,7 +7,7 @@ import io.github.baeseungwon1010.officecanvas.slide.Paragraph
 import io.github.baeseungwon1010.officecanvas.slide.Run
 import io.github.baeseungwon1010.officecanvas.slide.TextBody
 import io.github.baeseungwon1010.officecanvas.slide.VAnchor
-import org.w3c.dom.Element
+import io.github.baeseungwon1010.officecanvas.xml.Element
 
 /** Space before/after or line spacing: either points or a percent of a line. */
 internal sealed class Spacing {

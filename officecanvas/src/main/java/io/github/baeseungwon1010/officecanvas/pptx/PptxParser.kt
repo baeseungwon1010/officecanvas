@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
+import io.github.baeseungwon1010.officecanvas.util.openZip
 import io.github.baeseungwon1010.officecanvas.slide.Box
 import io.github.baeseungwon1010.officecanvas.slide.Crop
 import io.github.baeseungwon1010.officecanvas.slide.Deck
@@ -8,10 +9,10 @@ import io.github.baeseungwon1010.officecanvas.slide.Slide
 import io.github.baeseungwon1010.officecanvas.slide.TableCell
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
-import org.w3c.dom.Document
-import org.w3c.dom.Element as DomElement
+import io.github.baeseungwon1010.officecanvas.xml.Document
+import io.github.baeseungwon1010.officecanvas.xml.Element as DomElement
 import java.io.File
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 import io.github.baeseungwon1010.officecanvas.slide.Element as Item
 
 /**
@@ -53,7 +54,7 @@ internal object PptxParser {
     /** Everything one slide inherits, resolved for its color map. */
     /** Parts read once per deck: many slides share a layout, master and theme, and
      *  a crafted deck could otherwise make every slide re-read one huge part. */
-    private class DeckCache(val zip: ZipFile) {
+    private class DeckCache(val zip: ZipArchive) {
         private val parts = HashMap<String, Part?>()
         private val themes = HashMap<String, Theme>()
         private val docs = HashMap<String, Document?>()
@@ -96,7 +97,7 @@ internal object PptxParser {
         }
     }
 
-    fun parse(file: File): Deck = ZipFile(file).use { zip ->
+    fun parse(file: File): Deck = openZip(file).use { zip ->
         val presentation = zip.xml("ppt/presentation.xml")
             ?: throw ParseException("not a .pptx: ppt/presentation.xml is missing")
 

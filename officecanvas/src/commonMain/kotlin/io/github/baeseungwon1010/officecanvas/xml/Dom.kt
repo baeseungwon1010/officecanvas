@@ -14,13 +14,15 @@ internal abstract class Node internal constructor() {
     var parentNode: Node? = null
         internal set
     internal val kids = ArrayList<Node>(0)
+    /** Where this node is among its parent's children. */
+    internal var index = -1
     val childNodes: NodeList get() = NodeList(kids)
     val firstChild: Node? get() = kids.firstOrNull()
     val lastChild: Node? get() = kids.lastOrNull()
     val nextSibling: Node?
-        get() = parentNode?.kids?.let { s -> val i = s.indexOf(this); if (i >= 0 && i + 1 < s.size) s[i + 1] else null }
+        get() = parentNode?.kids?.getOrNull(index + 1)
     val previousSibling: Node?
-        get() = parentNode?.kids?.let { s -> val i = s.indexOf(this); if (i > 0) s[i - 1] else null }
+        get() = if (index > 0) parentNode?.kids?.getOrNull(index - 1) else null
     fun hasChildNodes() = kids.isNotEmpty()
 
     /** The text of this node and everything in it. */
@@ -42,13 +44,14 @@ internal abstract class Node internal constructor() {
 
 internal class NodeList internal constructor(private val nodes: List<Node>) {
     val length: Int get() = nodes.size
-    fun item(i: Int): Node? = nodes.getOrNull(i)
+    fun item(i: Int): Node = nodes[i]
 }
 
 internal class Document internal constructor() : Node() {
     override val nodeType = DOCUMENT_NODE
     override val nodeName get() = "#document"
-    val documentElement: Element? get() = kids.firstOrNull { it is Element } as Element?
+    /** The root element; [XmlParser] makes no document without one. */
+    val documentElement: Element get() = kids.first { it is Element } as Element
     override val textContent: String get() = ""
 }
 
@@ -67,7 +70,7 @@ internal class Attr internal constructor(
 
 internal class NamedNodeMap internal constructor(private val attrs: List<Attr>) {
     val length: Int get() = attrs.size
-    fun item(i: Int): Attr? = attrs.getOrNull(i)
+    fun item(i: Int): Attr = attrs[i]
     fun getNamedItem(name: String): Attr? = attrs.firstOrNull { it.nodeName == name }
 }
 

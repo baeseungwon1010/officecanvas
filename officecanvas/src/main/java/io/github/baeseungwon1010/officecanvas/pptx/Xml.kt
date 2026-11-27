@@ -1,9 +1,9 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
-import org.w3c.dom.Document
-import org.w3c.dom.Element
-import org.w3c.dom.Node
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.xml.Document
+import io.github.baeseungwon1010.officecanvas.xml.Element
+import io.github.baeseungwon1010.officecanvas.xml.Node
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
 
 internal const val NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -16,7 +16,7 @@ internal const val NS_DGM = "http://schemas.openxmlformats.org/drawingml/2006/di
 
 /** A part of the package as a DOM, or null when it is missing, too large, carries a
  *  DOCTYPE or doesn't parse (see [SafeXml]). */
-internal fun ZipFile.xml(path: String): Document? = SafeXml.parse(this, path)
+internal fun ZipArchive.xml(path: String): Document? = SafeXml.parse(this, path)
 
 /**
  * Relationship files map the r:id used inside a part to the file it points at.
@@ -25,7 +25,7 @@ internal fun ZipFile.xml(path: String): Document? = SafeXml.parse(this, path)
  * into fetching a URL on the document's behalf. Targets come back resolved to full
  * zip entry names.
  */
-internal fun ZipFile.rels(partPath: String): Map<String, String> {
+internal fun ZipArchive.rels(partPath: String): Map<String, String> {
     val dir = partPath.substringBeforeLast('/', "")
     val name = partPath.substringAfterLast('/')
     val relPath = if (dir.isEmpty()) "_rels/$name.rels" else "$dir/_rels/$name.rels"

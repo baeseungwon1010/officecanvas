@@ -22,7 +22,7 @@ internal data class Deck(
     val slides: List<Slide>,
     /** The open file the slides' pictures are read from as they are drawn (a
      *  .ppt's); whoever renders the deck closes it afterwards. */
-    val resources: java.io.Closeable? = null
+    val resources: AutoCloseable? = null
 ) {
     val aspect: Double get() = widthEmu.toDouble() / heightEmu.toDouble()
 }

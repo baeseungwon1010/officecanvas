@@ -26,7 +26,7 @@ internal data class HwpxDoc(
     val pages: List<HwpxPage>,
     /** The open file pictures are read from as they are drawn (a .hwp's);
      *  whoever renders the document closes it afterwards. */
-    val resources: java.io.Closeable? = null
+    val resources: AutoCloseable? = null
 )
 
 /** Element positions are relative to the body area, as Hangul saves them;

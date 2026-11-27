@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.hwpx
 
+import io.github.baeseungwon1010.officecanvas.util.openZip
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,7 +16,7 @@ import io.github.baeseungwon1010.officecanvas.util.PictureCache
 import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
 import io.github.baeseungwon1010.officecanvas.util.readCapped
 import java.io.File
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
  * Draws an [HwpxDoc] to one [Bitmap] per page.
@@ -47,10 +48,10 @@ internal object HwpxRenderer {
     class Pages(doc: HwpxDoc, file: File, cacheBytes: Long) : PageSource {
         private val sheets = doc.pages.filter { it.widthHu > 0 && it.heightHu > 0 }
         // A .hwp is an OLE2 file, not a zip; its pictures travel inside the model.
-        internal val zip: ZipFile? = try { ZipFile(file) } catch (e: Exception) { null }
+        internal val zip: ZipArchive? = try { openZip(file) } catch (e: Exception) { null }
         internal val pictures = PictureCache(cacheBytes)
         /** BinData entry for each picture name, found once. */
-        internal val entries = HashMap<String, java.util.zip.ZipEntry?>()
+        internal val entries = HashMap<String, ZipArchive.Entry?>()
 
         private fun scale(page: HwpxPage) = PageSource.REF_LONG_SIDE_PX.toDouble() / maxOf(page.widthHu, page.heightHu)
 

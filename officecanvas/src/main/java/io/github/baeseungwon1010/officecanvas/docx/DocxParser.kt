@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.docx
 
+import io.github.baeseungwon1010.officecanvas.util.openZip
 import io.github.baeseungwon1010.officecanvas.hwpx.Border
 import io.github.baeseungwon1010.officecanvas.hwpx.BorderFill
 import io.github.baeseungwon1010.officecanvas.hwpx.CharStyle
@@ -33,9 +34,9 @@ import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.RecentBytes
 import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
 import io.github.baeseungwon1010.officecanvas.util.readCapped
-import org.w3c.dom.Element
+import io.github.baeseungwon1010.officecanvas.xml.Element
 import java.io.File
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
  * Word documents (.docx, WordprocessingML). Unlike Hangul's formats, Word saves no
@@ -69,7 +70,7 @@ internal object DocxParser {
     private const val PAGE_COUNT_MARK = ''
 
     fun parse(file: File): HwpxDoc {
-        val zip = try { ZipFile(file) } catch (e: java.io.IOException) { throw ParseException("not a .docx: ${e.message}") }
+        val zip = try { openZip(file) } catch (e: Exception) { throw ParseException("not a .docx: ${e.message}") }
         var keep = false
         try {
             val doc = Reader(zip).read()
@@ -165,7 +166,7 @@ internal object DocxParser {
 
     // ---- reading ------------------------------------------------------------
 
-    private class Reader(val zip: ZipFile) {
+    private class Reader(val zip: ZipArchive) {
         private val text = TextFlow()
         private val documentPath = "word/document.xml"
         private val docRels = zip.rels(documentPath)
@@ -869,7 +870,7 @@ internal object DocxParser {
             for ((i, math) in maths.withIndex()) {
                 val firstRun = math.getElementsByTagNameNS(W, "rPr").let { if (it.length > 0) it.item(0) as Element else null }
                 // Without a size of its own, an equation takes its paragraph's text size.
-                var para: org.w3c.dom.Node? = m.parentNode
+                var para: io.github.baeseungwon1010.officecanvas.xml.Node? = m.parentNode
                 while (para != null && !(para is Element && para.namespaceURI == W && para.localName == "p")) para = para.parentNode
                 val mark = (para as? Element)?.child(W, "pPr")?.child(W, "rPr")
                 val style = charStyle(runPropsOf(props.style, runProps(firstRun).over(runProps(mark))))
@@ -1134,7 +1135,7 @@ internal object DocxParser {
         private fun floating(a: Element, el: HwpxElement): Floating {
             fun emu(v: String?) = (v?.trim()?.toLongOrNull() ?: 0L).coerceIn(-50_000_000_000, 50_000_000_000) / 127
             val ph = a.child(WP, "positionH"); val pv = a.child(WP, "positionV")
-            val wrap = a.children().firstOrNull { it.namespaceURI == WP && it.localName.startsWith("wrap") }?.localName
+            val wrap = a.children().firstOrNull { it.namespaceURI == WP && it.localName.orEmpty().startsWith("wrap") }?.localName
             val behind = a.getAttribute("behindDoc") == "1" || a.getAttribute("behindDoc") == "true"
             if (a.getAttribute("simplePos") == "1") {
                 val p = a.child(WP, "simplePos")

@@ -62,7 +62,7 @@ internal object XmlParser {
             text.setLength(0)
         }
 
-        private fun add(n: Node) { val p = current(); n.parentNode = p; p.kids += n }
+        private fun add(n: Node) { val p = current(); n.parentNode = p; n.index = p.kids.size; p.kids += n }
 
         fun document(): Document {
             if (s.startsWith("<?xml") && s.length > 5 && s[5].isXmlSpace()) {

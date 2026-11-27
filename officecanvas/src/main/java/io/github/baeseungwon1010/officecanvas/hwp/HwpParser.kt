@@ -40,7 +40,7 @@ import io.github.baeseungwon1010.officecanvas.util.RecentBytes
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
 import java.io.File
-import java.util.zip.Inflater
+import io.github.baeseungwon1010.officecanvas.base.Inflate
 
 /**
  * Reads a Hangul 5.0 binary document (.hwp) into the same page model as .hwpx.
@@ -208,24 +208,10 @@ internal object HwpParser {
     }
 
     /** Raw deflate (no zlib header), capped. Null if the data isn't deflated. */
-    private fun inflate(data: ByteArray): ByteArray? {
-        val inflater = Inflater(true)
-        return try {
-            inflater.setInput(data)
-            val out = java.io.ByteArrayOutputStream(data.size * 4)
-            val buf = ByteArray(64 * 1024)
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
-                out.write(buf, 0, n)
-                if (out.size() > MAX_STREAM_BYTES) return null
-            }
-            out.toByteArray()
-        } catch (e: java.util.zip.DataFormatException) {
-            null
-        } finally {
-            inflater.end()
-        }
+    private fun inflate(data: ByteArray): ByteArray? = try {
+        Inflate.inflate(data, raw = true, limit = MAX_STREAM_BYTES).takeIf { it.size <= MAX_STREAM_BYTES }
+    } catch (e: Inflate.DataException) {
+        null
     }
 
     // ---- records --------------------------------------------------------------

@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.slide
 
+import io.github.baeseungwon1010.officecanvas.util.openZip
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,7 +20,7 @@ import io.github.baeseungwon1010.officecanvas.util.PictureCache
 import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
 import io.github.baeseungwon1010.officecanvas.util.readCapped
 import java.io.File
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
  * Draws a [Deck] to one [Bitmap] per slide.
@@ -76,7 +77,7 @@ internal object SlideRenderer {
         // decks produced by PptParser from a legacy binary .ppt (an OLE2 file, not
         // a zip at all — see ppt/PptParser), which never has pictures to
         // look up here, so failing to open it as a zip should not fail the render.
-        internal val zip: ZipFile? = try { ZipFile(file) } catch (e: Exception) { null }
+        internal val zip: ZipArchive? = try { openZip(file) } catch (e: Exception) { null }
         internal val pictures = PictureCache(cacheBytes)
         internal val texts = HashMap<TextKey, Any>()
         private var textsFor = -1

@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.ppt
 
+import io.github.baeseungwon1010.officecanvas.base.Inflate
 import io.github.baeseungwon1010.officecanvas.metafile.TiffDecoder
 import io.github.baeseungwon1010.officecanvas.metafile.WmfRenderer
 import io.github.baeseungwon1010.officecanvas.slide.Box
@@ -229,21 +230,11 @@ internal class BlipStore(private val read: ((offset: Long, length: Int) -> ByteA
             if (wmf) WmfRenderer.placeable(bytes, r.i32(header + 4), r.i32(header + 8), r.i32(header + 12), r.i32(header + 16)) else bytes
         if (!compressed) return wrap(r.data.copyOfRange(dataStart, dataEnd))
         if (uncompressed !in 1..SafeBitmaps.MAX_IMAGE_BYTES) return null
-        val out = ByteArray(uncompressed)
-        val inflater = java.util.zip.Inflater()
         return try {
-            inflater.setInput(r.data, dataStart, dataEnd - dataStart)
-            var n = 0
-            while (n < out.size && !inflater.finished()) {
-                val got = inflater.inflate(out, n, out.size - n)
-                if (got == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
-                n += got
-            }
-            wrap(if (n == out.size) out else out.copyOf(n))
-        } catch (e: java.util.zip.DataFormatException) {
+            val out = Inflate.inflate(r.data.copyOfRange(dataStart, dataEnd), raw = false, limit = uncompressed)
+            wrap(if (out.size > uncompressed) out.copyOf(uncompressed) else out)
+        } catch (e: Inflate.DataException) {
             null
-        } finally {
-            inflater.end()
         }
     }
 

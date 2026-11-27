@@ -1,13 +1,14 @@
 package io.github.baeseungwon1010.officecanvas.hwpx
 
+import io.github.baeseungwon1010.officecanvas.util.openZip
 import io.github.baeseungwon1010.officecanvas.ppt.bulletGlyph
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
-import org.w3c.dom.Document
-import org.w3c.dom.Element as DomElement
-import org.w3c.dom.Node
+import io.github.baeseungwon1010.officecanvas.xml.Document
+import io.github.baeseungwon1010.officecanvas.xml.Element as DomElement
+import io.github.baeseungwon1010.officecanvas.xml.Node
 import java.io.File
-import java.util.zip.ZipFile
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
  * Reads a .hwpx into an [HwpxDoc] already split into pages.
@@ -47,7 +48,7 @@ internal object HwpxParser {
         val rightHu: Long = 0, val bottomMarginHu: Long = 0, val headerHu: Long = 0, val footerHu: Long = 0
     )
 
-    fun parse(file: File): HwpxDoc = ZipFile(file).use { zip ->
+    fun parse(file: File): HwpxDoc = openZip(file).use { zip ->
         state.set(State())
         val contentDoc = zip.xml("Contents/content.hpf")
             ?: throw ParseException("not a .hwpx: Contents/content.hpf is missing")
@@ -151,7 +152,7 @@ internal object HwpxParser {
             // Within one paragraph the first header (footer) for the same pages counts.
             val seen = HashSet<Pair<String, String>>()
             for (ctrl in p.all(HP, "run").flatMap { it.all(HP, "ctrl") }.flatMap { it.children() }) {
-                if (ctrl.localName in setOf("header", "footer") && !seen.add(ctrl.localName to ctrl.getAttribute("applyPageType"))) continue
+                if (ctrl.localName in setOf("header", "footer") && !seen.add(ctrl.localName.orEmpty() to ctrl.getAttribute("applyPageType"))) continue
                 decorControl(ctrl, header)?.let { decor.change(startPage, it) }
                 when (ctrl.localName) {
                     "pageHiding" -> decor.hide(startPage, PageHiding(
@@ -391,7 +392,7 @@ internal object HwpxParser {
                         runBoundaries += text.length to style
                         // Text with inline markers: a tab carries the width it took.
                         for (node in child.childNodes.let { l -> (0 until l.length).map { l.item(it) } }) {
-                            if (node.nodeType == org.w3c.dom.Node.TEXT_NODE || node.nodeType == org.w3c.dom.Node.CDATA_SECTION_NODE) {
+                            if (node.nodeType == Node.TEXT_NODE || node.nodeType == Node.CDATA_SECTION_NODE) {
                                 text.append(node.nodeValue ?: "")
                                 continue
                             }
@@ -738,7 +739,7 @@ internal object HwpxParser {
 
     // ---- zip / xml helpers -------------------------------------------------
 
-    private fun ZipFile.xml(path: String): Document? = SafeXml.parse(this, path)
+    private fun ZipArchive.xml(path: String): Document? = SafeXml.parse(this, path)
 
     private fun Node.children(): List<DomElement> {
         val out = mutableListOf<DomElement>()

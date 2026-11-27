@@ -19,8 +19,8 @@ import io.github.baeseungwon1010.officecanvas.hwpx.widthHu
 import io.github.baeseungwon1010.officecanvas.util.Limits
 import io.github.baeseungwon1010.officecanvas.util.SafeXml
 import io.github.baeseungwon1010.officecanvas.util.readCapped
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import io.github.baeseungwon1010.officecanvas.xml.Element
+import io.github.baeseungwon1010.officecanvas.xml.Node
 import java.io.File
 
 /**
@@ -261,7 +261,7 @@ internal object HwpmlParser {
             for (node in char.childNodes.toList()) {
                 when {
                     node.nodeType == Node.TEXT_NODE || node.nodeType == Node.CDATA_SECTION_NODE ->
-                        text.addText(node.nodeValue.replace('\n', ' ').replace('\r', ' '), style, breakNonLatin, out)
+                        text.addText(node.nodeValue.orEmpty().replace('\n', ' ').replace('\r', ' '), style, breakNonLatin, out)
                     node is Element && node.tagName == "TAB" -> out += text.tab(style)
                     node is Element && node.tagName == "LINEBREAK" -> out += text.lineBreak(style)
                     node is Element && (node.tagName == "NBSPACE" || node.tagName == "FWSPACE") -> text.addText(" ", style, breakNonLatin, out)
@@ -345,7 +345,7 @@ internal object HwpmlParser {
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
-    private fun org.w3c.dom.NodeList.toList(): List<Node> = (0 until length).map { item(it) }
+    private fun io.github.baeseungwon1010.officecanvas.xml.NodeList.toList(): List<Node> = (0 until length).map { item(it) }
     private fun Element.children(): List<Element> = childNodes.toList().filterIsInstance<Element>()
     private fun Element.child(name: String): Element? = children().firstOrNull { it.tagName == name }
     private fun Element.all(name: String): List<Element> = children().filter { it.tagName == name }

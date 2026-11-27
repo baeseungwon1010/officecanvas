@@ -125,7 +125,7 @@ internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, s
 internal class MappedSource(file: File) : ByteSource() {
     private val raf = java.io.RandomAccessFile(file, "r")
     private val buf = try {
-        if (raf.length() > Int.MAX_VALUE) throw io.github.baeseungwon1010.officecanvas.pdf.PdfDocument.ParseException("the PDF is too large")
+        if (raf.length() > Int.MAX_VALUE) throw io.github.baeseungwon1010.officecanvas.pdf.PdfDocument.ParseException("the file is too large")
         raf.channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, raf.length())
     } catch (e: Throwable) { raf.close(); throw e }
 

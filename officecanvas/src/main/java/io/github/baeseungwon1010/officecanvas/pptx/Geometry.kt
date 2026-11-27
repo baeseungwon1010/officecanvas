@@ -1,7 +1,7 @@
 package io.github.baeseungwon1010.officecanvas.pptx
 
 import io.github.baeseungwon1010.officecanvas.slide.PathOp
-import org.w3c.dom.Element
+import io.github.baeseungwon1010.officecanvas.xml.Element
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil

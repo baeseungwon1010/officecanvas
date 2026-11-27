@@ -1,21 +1,19 @@
 package io.github.baeseungwon1010.officecanvas.util
 
-import org.w3c.dom.Document
+import io.github.baeseungwon1010.officecanvas.xml.Document
+import io.github.baeseungwon1010.officecanvas.xml.XmlParser
 import java.io.InputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import javax.xml.parsers.DocumentBuilder
-import javax.xml.parsers.DocumentBuilderFactory
+import io.github.baeseungwon1010.officecanvas.base.MappedSource
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 
 /**
  * XML parsing for parts of untrusted documents.
  *
  * Office and Hangul XML never carries a DOCTYPE, so any part with one is refused
- * before it reaches a parser: that closes entity expansion and external entities
- * whatever the platform's parser does with them. The hardening features are still
- * requested where the parser supports them, one at a time, because Android's
- * built-in parser rejects every feature it doesn't know (requesting them all in one
- * go made every part fail to parse on devices).
+ * (here, and again by [XmlParser], which expands only the predefined and numeric
+ * references): no entity expansion, no external entities. The parser is our own
+ * common code, the same on every platform; the JVM's and Android's parsers differed
+ * in which hardening options they accepted.
  */
 internal object SafeXml {
 
@@ -26,38 +24,14 @@ internal object SafeXml {
     fun parse(bytes: ByteArray, namespaceAware: Boolean = true): Document? {
         if (bytes.size > MAX_PART_BYTES || hasDoctype(bytes)) return null
         return try {
-            builder(namespaceAware).parse(bytes.inputStream())
-        } catch (e: Exception) {
+            XmlParser.parse(bytes, namespaceAware)
+        } catch (e: Exception) {  // XmlException, or anything a damaged part trips
             null
         }
     }
 
-    fun parse(zip: ZipFile, path: String, namespaceAware: Boolean = true): Document? =
+    fun parse(zip: ZipArchive, path: String, namespaceAware: Boolean = true): Document? =
         zip.getEntry(path)?.let { zip.readCapped(it, MAX_PART_BYTES) }?.let { parse(it, namespaceAware) }
-
-    private fun builder(namespaceAware: Boolean): DocumentBuilder = DocumentBuilderFactory.newInstance().apply {
-        isNamespaceAware = namespaceAware
-        isExpandEntityReferences = false
-        for ((feature, value) in FEATURES) {
-            try {
-                setFeature(feature, value)
-            } catch (e: Exception) {
-                // Not supported by this parser (Android's); the DOCTYPE check covers it.
-            }
-        }
-        try {
-            isXIncludeAware = false
-        } catch (e: Exception) {
-            // Android's parser throws even when XInclude is being turned off.
-        }
-    }.newDocumentBuilder()
-
-    private val FEATURES = listOf(
-        "http://apache.org/xml/features/disallow-doctype-decl" to true,
-        "http://xml.org/sax/features/external-general-entities" to false,
-        "http://xml.org/sax/features/external-parameter-entities" to false,
-        "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false
-    )
 
     private val DOCTYPE = "<!DOCTYPE".toByteArray(Charsets.US_ASCII)
 
@@ -95,13 +69,8 @@ internal fun InputStream.readCapped(limit: Int): ByteArray? {
     return out.toByteArray()
 }
 
-/** A zip entry's bytes, or null when it inflates to more than [limit] bytes
- *  (whatever size the entry claims: a zip bomb can lie in its header). */
-internal fun ZipFile.readCapped(entry: ZipEntry, limit: Int): ByteArray? {
-    if (entry.size > limit) return null
-    return try {
-        getInputStream(entry).use { it.readCapped(limit) }
-    } catch (e: java.io.IOException) {
-        null
-    }
+/** [file] opened as a zip, read where asked through a mapping of it. */
+internal fun openZip(file: java.io.File): ZipArchive {
+    val src = MappedSource(file)
+    return try { ZipArchive(src) } catch (e: Throwable) { src.close(); throw e }
 }
