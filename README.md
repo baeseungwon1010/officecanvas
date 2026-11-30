@@ -3,7 +3,7 @@
 Office and Hangul documents on Android, and PDFs back into editable documents, in plain Kotlin with no native code, no server and no dependencies beyond the platform.
 
 - **Render** PowerPoint (`.pptx`, `.ppt`), Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents to Android `Bitmap`s, or draw any part of a page at any zoom.
-- **Convert** PDFs into Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents with paragraphs, tables, pictures, headers and footers rebuilt.
+- **Convert** PDFs into Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents with paragraphs, tables, pictures, headers and footers rebuilt, and Word and Hangul documents into one another.
 - **In the browser**: the converter also runs as WebAssembly. Try it at [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/); files never leave the browser.
 
 ![Slides rendered by OfficeCanvas next to LibreOffice's rendering of the same .ppt](docs/images/ppt_vs_libreoffice.png)
@@ -98,12 +98,22 @@ A PDF records where each glyph is drawn, not paragraphs or tables, so the conver
 What it doesn't rebuild:
 
 - Scanned pages with no text layer come out as their pictures.
-- Vector drawings and charts are dropped, except their table rulings and fills.
+- Vector drawings and charts come out as pictures where they were, not as shapes (left out on a plain JVM, which has nothing to draw them with).
 - Equations come out as plain text.
 - Text boxes join the flow, and text flowing from one column into the next is cut at each column's end.
 - The fonts are named but not embedded (metric clones and TeX fonts are named as the common fonts they stand for).
 
 Conversion runs on the calling thread and holds one page at a time. The `.hwpx` and `.hwp` files have been checked with LibreOffice's H2Orestart filter, with pyhwp, and with this library's own readers, but not yet with Hancom's Hangul.
+
+### Converting Word and Hangul documents
+
+```kotlin
+DocumentConverter.convert(File(dir, "report.hwp"), File(outDir, "report.docx"), ConvertFormat.DOCX)   // any of .docx, .hwpx, .hwp (or a PDF) in; DOCX, HWPX or HWP out
+```
+
+The document is read as the renderer reads it and put back together: paragraphs with their alignment, indents, tab stops, spacing, fonts, sizes, weights and colors; tables cell for cell with merged cells, borders and shading (one that ran over pages is one table again); pictures, cropped as shown; shapes and equations as pictures where they sit; the header and footer with the page number as a field. Where the text only ran onto the next page it goes on without a break; where the document broke the page, the page breaks. Not carried over as such: styles, list numbering (its labels stay as text), footnotes (their text stays at the page's foot), a text box's place (its text joins the flow), and fields other than the page number.
+
+On 69 real Hangul documents converted to Word, 99.8 % of the text comes out in order, 98.1 % of paragraphs whole and 97.8 % of tables matched; on 81 real Word documents converted to HWPX, 99.7 %, 99.0 % and 97.5 % (scored against the source documents themselves). A page takes 15 to 40 ms on a desktop JVM. [docs/TESTING.md](docs/TESTING.md) has the page counts.
 
 ### In the browser
 
@@ -230,6 +240,7 @@ OfficeCanvas는 PPTX·PPT·DOCX·HWPX·HWP 문서를 안드로이드 기기 안�
 
 - **문서 그리기**: 슬라이드와 한글 문서는 도형과 줄의 최종 위치가 파일에 저장되어 있어 그 위치를 그대로 읽어 그립니다(HWPX `<hp:lineseg>`, HWP `PARA_LINE_SEG`). 줄 위치를 저장하지 않는 Word 문서와 옛 XML 형식(HWPML) `.hwp`는 직접 줄과 쪽을 나눕니다. `OfficeCanvas.render`로 페이지를 차례로 받거나, `OfficeCanvas.open`으로 한 번 열어 두고 `drawPage`로 화면에 보이는 부분만 원하는 배율로 그립니다.
 - **PDF 변환**: `PdfConverter.convert`가 글자를 글꼴의 인코딩으로 읽고 줄·문단·표(병합된 칸과 테두리 포함)·그림·머리말과 꼬리말을 다시 짜서 DOCX·HWPX·HWP로 씁니다.
+- **Word ↔ 한글 변환**: `DocumentConverter.convert`가 DOCX·HWPX·HWP를 서로 바꿉니다. 문단 모양, 표, 그림, 도형과 수식(그림으로), 머리말·꼬리말과 쪽 번호를 옮기고, 저절로 넘어간 쪽은 이어 쓰고 문서가 나눈 쪽은 나눕니다.
 - **웹**: 같은 변환기가 브라우저에서도 돕니다. [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/)에서 써 볼 수 있고, 파일은 브라우저 밖으로 나가지 않습니다.
 - **설치**: JitPack 저장소를 추가하고 `com.github.baeseungwon1010:officecanvas:0.6.0`을 의존성으로 넣습니다. 암호가 걸린 문서와 배포용 문서는 열 수 없습니다.
 - **라이선스**: CC BY-ND 4.0. 상업적 용도를 포함해 누구나 무료로 쓸 수 있고(출처 표시), 수정하거나 옮긴 판을 배포하려면 작성자의 허락이 필요합니다. 수정하지 않은 라이브러리를 앱에 넣어 쓰는 것은 2차 저작물이 아닙니다.

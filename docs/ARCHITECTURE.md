@@ -22,9 +22,14 @@ PdfConverter.convert(pdf, output, format)
           (objects,           (characters,          (lines, tables,       (paragraphs,      ├──► HwpxWriter ──► .hwpx
            encryption,         rulings,             reading order,         tables,          └──► HwpWriter ───► .hwp
            pages)              pictures)            paragraphs)            pictures)
+
+DocumentConverter.convert(document, output, format)
+        DOCX / HWPX / HWP ──► hwpx.HwpxDoc ──► convert.DocConversion ──► convert.ConvPage ──► the same writers
+                              (laid-out lines,   (lines joined into paragraphs,
+                               tables, pictures)  tables cell for cell, pictures)
 ```
 
-Everything except `OfficeCanvas`, `OfficeDocument`, `PdfConverter`, `ConvertFormat`, `DocumentFormat` and `OfficeCanvasException` is `internal`.
+Everything except `OfficeCanvas`, `OfficeDocument`, `PdfConverter`, `DocumentConverter`, `ConvertFormat`, `DocumentFormat` and `OfficeCanvasException` is `internal`.
 
 The module is Kotlin Multiplatform:
 
@@ -84,7 +89,7 @@ What depends on the device rather than the page is read from the canvas matrix (
 
 **`pdf`**: reading PDFs. `PdfDocument` maps the file and reads its cross-reference (tables or streams, rebuilt by scanning when damaged), object streams, decryption (`PdfCrypt`: the standard handler with the empty user password) and the page tree. `PdfLexer` and `PdfObjects` are the object syntax, `PdfFilters` the stream filters, `PdfFont` (with `PdfCMap`, `PdfEncodings`, `StandardWidths` and `TrueTypeTables`) maps a font's codes to text and widths, `PdfPageReader` runs a page's content and annotation appearances into characters, rulings, filled rectangles and pictures, and `PdfImages` turns pictures into PNG or JPEG files.
 
-**`convert`**: rebuilding and writing documents. `PdfLayout` turns a page's content into a `ConvPage` (`ConvModel`: paragraphs of styled runs, tables, pictures, header and footer); `DocxWriter`, `HwpxWriter` and `HwpWriter` write those pages as they come (`PageSink`), with `PlainZip` and `CfbWriter` for the containers. `PdfConverter` makes two light passes first (headers and footers, margins) and then one per page.
+**`convert`**: rebuilding and writing documents. `PdfLayout` turns a page's content into a `ConvPage` (`ConvModel`: paragraphs of styled runs, tables, pictures, header and footer); `DocxWriter`, `HwpxWriter` and `HwpWriter` write those pages as they come (`PageSink`), with `PlainZip` and `CfbWriter` for the containers. `PdfConverter` makes two light passes first (headers and footers, margins) and then one per page. `DocConversion` does the same for a Word or Hangul document from what the renderer reads: each page's lines (the parsers mark a paragraph's last line, and a line whose trailing spaces Hangul dropped) joined into paragraphs, indents and spacing from where the lines lie, tables cell for cell (the pieces of one a page broke, which `PageFlow` marks, joined again), pictures, shapes and equations drawn as pictures, and what lies above and below the body as the header and footer. A page the text only ran onto goes on without a break, so the word processor breaks pages where its own layout fills them; a page the document broke (room left at the foot of the page before) starts a page.
 
 **`ole`** (common): `Ole2Reader`, the OLE2 / Compound File container shared by `.ppt` and `.hwp` (FAT, mini-FAT, storage tree). It reads streams from its source when asked for rather than loading the file whole (on Android `Ole2Reader.open(file)` maps the file); close it when done.
 

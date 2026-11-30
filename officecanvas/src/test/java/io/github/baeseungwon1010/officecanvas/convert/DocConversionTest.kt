@@ -1,0 +1,137 @@
+package io.github.baeseungwon1010.officecanvas.convert
+
+import io.github.baeseungwon1010.officecanvas.ConvertFormat
+import io.github.baeseungwon1010.officecanvas.DocumentConverter
+import io.github.baeseungwon1010.officecanvas.OfficeCanvasException
+import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
+import io.github.baeseungwon1010.officecanvas.base.MappedSource
+import io.github.baeseungwon1010.officecanvas.hwpx.extentHu
+import io.github.baeseungwon1010.officecanvas.hwpx.pageTexts
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.util.zip.ZipFile
+
+/**
+ * Word and Hangul documents converted into one another, and read back with this library's own
+ * readers: the text all there and in order, page for page, lines rejoined with their spaces, a
+ * table a page broke one table again.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DocConversionTest {
+
+    private fun sample(path: String) = File(javaClass.classLoader!!.getResource(path)!!.toURI())
+
+    private val samples = listOf("docx_samples/sample.docx", "docx_samples/features.docx", "hwp_samples/sample.hwp", "hwp_samples/sample_hwpml.hwp", "hwpx_samples/sample.hwpx")
+
+    private fun convert(src: File, format: ConvertFormat): File {
+        val out = File.createTempFile("doc", "." + format.name.lowercase()).apply { deleteOnExit() }
+        DocumentConverter.convert(src, out, format)
+        return out
+    }
+
+    /** The document's pages' text, as this library reads it. */
+    private fun texts(f: File): List<String> = DocConversion.read(MappedSource(f)).use { src -> src.doc.pages.map { pageTexts(it.elements).joinToString("") } }
+
+    /** The text of each page's body, its header and footer left out (a converted file has them once, the page number a field). */
+    private fun bodyTexts(f: File): List<String> = DocConversion.read(MappedSource(f)).use { src ->
+        src.doc.pages.map { p -> pageTexts(p.elements.filter { e -> e.yHu + e.extentHu > 0 && (p.bodyHeightHu <= 0 || e.yHu < p.bodyHeightHu) }).joinToString("") }
+    }
+
+    private fun bodyText(f: File): String = bodyTexts(f).joinToString("")
+
+    private fun hwpxText(f: File): String = ZipFile(f).use { z ->
+        z.entries().asSequence().filter { it.name.matches(Regex("Contents/section\\d+\\.xml")) }.sortedBy { it.name }.joinToString("") { e ->
+            Regex("<hp:t>(.*?)</hp:t>", RegexOption.DOT_MATCHES_ALL).findAll(z.getInputStream(e).readBytes().decodeToString())
+                .joinToString("") { it.groupValues[1].replace(Regex("<[^>]+>"), "").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"") }
+        }
+    }
+
+    private fun norm(s: String) = s.filterNot { it.isWhitespace() || it == '￼' }
+
+    /** How much of [a] is in [b] in order: the longest common subsequence over [a]'s length. */
+    private fun inOrder(a: String, b: String): Double {
+        if (a.isEmpty()) return 1.0
+        var prev = IntArray(b.length + 1); var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            for (j in 1..b.length) cur[j] = if (a[i - 1] == b[j - 1]) prev[j - 1] + 1 else maxOf(prev[j], cur[j - 1])
+            val t = prev; prev = cur; cur = t
+        }
+        return prev[b.length].toDouble() / a.length
+    }
+
+    @Test
+    fun `every sample converts into each format with its text in order`() {
+        for (name in samples) for (format in ConvertFormat.values()) {
+            val src = sample(name)
+            val want = norm(bodyText(src))
+            val out = convert(src, format)
+            // (A .hwpx written here has no saved line layout, which this library's reader needs: its XML is read.)
+            val got = norm(if (format == ConvertFormat.HWPX) hwpxText(out) else texts(out).joinToString(""))
+            val score = inOrder(want, got)
+            assertTrue("$name -> $format: ${"%.3f".format(score)} of the text in order", score >= 0.97)
+        }
+    }
+
+    @Test
+    fun `a page the document broke starts a page, and a Word file made from one keeps its pages`() {
+        // sample.hwp breaks the page before its last heading; the pages before it only run on.
+        for (format in ConvertFormat.values()) {
+            val out = convert(sample("hwp_samples/sample.hwp"), format)
+            if (format == ConvertFormat.HWPX) {
+                val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("Contents/section0.xml")).readBytes().decodeToString() }
+                assertTrue(Regex("""<hp:p [^>]*pageBreak="1"[^>]*><hp:run[^>]*><hp:t>3\. 맺음말""").containsMatchIn(xml))
+            } else assertTrue(format.name, bodyTexts(out).any { norm(it).startsWith(norm("3. 맺음말")) })
+        }
+        // Laid out by the same engine, a Word file's pages come out the same.
+        for (name in samples.filter { it.endsWith(".docx") }) assertEquals(name, texts(sample(name)).size, texts(convert(sample(name), ConvertFormat.DOCX)).size)
+    }
+
+    @Test
+    fun `Hangul lines rejoin with the spaces they dropped, and a word broken between lines with none`() {
+        // sample.hwpx breaks "시험하기 위 / 해 만든" inside a word and "위치와 / 페이지가" at a space.
+        val docx = convert(sample("hwpx_samples/sample.hwpx"), ConvertFormat.DOCX)
+        val xml = ZipFile(docx).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val text = Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(xml).joinToString("") { it.groupValues[1] }
+        assertTrue(text, "시험하기 위해 만든" in text)
+        assertTrue(text, "위치와 페이지가" in text)
+    }
+
+    @Test
+    fun `a table a page broke comes out as one table`() {
+        // A Word file with a table of 120 rows, which runs over three pages here.
+        val rows = 120
+        val cells = (0 until rows).flatMap { r -> (0 until 2).map { c -> ConvCell(r, c, 1, 1, listOf(ConvParagraph(listOf(ConvRun("row $r cell $c", "Arial", 10.0)))), top = ConvBorder(0.5, 0), bottom = ConvBorder(0.5, 0), left = ConvBorder(0.5, 0), right = ConvBorder(0.5, 0)) } }
+        val page = ConvPage(595.0, 842.0, 72.0, 72.0, 72.0, 72.0, listOf(ConvTable(0.0, listOf(200.0, 200.0), List(rows) { 18.0 }, cells)))
+        val out = ByteBuilder()
+        DocxWriter(out, "Arial").apply { page(page); finish() }
+        val src = File.createTempFile("long", ".docx").apply { deleteOnExit(); writeBytes(out.toByteArray()) }
+        assertTrue(texts(src).size >= 3)
+        val hwpx = convert(src, ConvertFormat.HWPX)
+        val xml = ZipFile(hwpx).use { z -> z.getInputStream(z.getEntry("Contents/section0.xml")).readBytes().decodeToString() }
+        assertEquals(1, Regex("<hp:tbl ").findAll(xml).count())
+        assertEquals(rows, Regex("<hp:tr>").findAll(xml).count())
+        val docx = convert(src, ConvertFormat.DOCX)
+        val dxml = ZipFile(docx).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        assertEquals(1, Regex("<w:tbl>").findAll(dxml).count())
+        assertEquals(rows, Regex("<w:tr>").findAll(dxml).count())
+    }
+
+    @Test
+    fun `a PDF goes through the PDF converter, and anything else is refused`() {
+        val pdf = sample("pdf_samples/sample.pdf")
+        assertEquals(3, DocumentConverter.convert(pdf, File.createTempFile("pdf", ".docx").apply { deleteOnExit() }, ConvertFormat.DOCX))
+        val junk = File.createTempFile("junk", ".docx").apply { deleteOnExit(); writeBytes(ByteArray(4000) { (it * 7).toByte() }) }
+        try { convert(junk, ConvertFormat.HWP); fail("converted junk") } catch (e: OfficeCanvasException) { }
+        val ppt = sample("pptx_samples/sample_deck.pptx")
+        try { convert(ppt, ConvertFormat.DOCX); fail("converted a deck") } catch (e: OfficeCanvasException) { }
+    }
+}
