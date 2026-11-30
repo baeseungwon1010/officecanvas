@@ -148,7 +148,7 @@ internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>
         tmp.outputStream().buffered().use { out -> write(ByteSink { b, off, len -> out.write(b, off, len) }) }
         val doc = io.github.baeseungwon1010.officecanvas.docx.DocxParser.parse(tmp)
         try {
-            return doc.pages.map { texts(it.elements) }
+            return doc.pages.map { io.github.baeseungwon1010.officecanvas.hwpx.pageTexts(it.elements) }
         } finally {
             doc.resources?.close()
         }
@@ -158,15 +158,6 @@ internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>
         return null
     } finally {
         tmp.delete()
-    }
-}
-
-private fun texts(els: List<io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement>): List<String> = els.flatMap {
-    when (it) {
-        is io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement.TextRun -> listOf(it.text)
-        is io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement.Table -> it.cells.flatten().filterNotNull().flatMap { c -> texts(c.elements) }
-        is io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement.Drawing -> texts(it.content)
-        else -> emptyList()
     }
 }
 

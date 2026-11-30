@@ -324,3 +324,13 @@ internal fun clearOfTables(elements: List<HwpxElement>, floating: (HwpxElement) 
     }
     return out
 }
+
+/** The text of [els], line by line, tables and drawings included. */
+internal fun pageTexts(els: List<HwpxElement>): List<String> = els.flatMap {
+    when (it) {
+        is HwpxElement.TextRun -> listOf(it.text)
+        is HwpxElement.Table -> it.cells.flatten().filterNotNull().flatMap { c -> pageTexts(c.elements) }
+        is HwpxElement.Drawing -> pageTexts(it.content)
+        else -> emptyList()
+    }
+}

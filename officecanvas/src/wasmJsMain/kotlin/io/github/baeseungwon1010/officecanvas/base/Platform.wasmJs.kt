@@ -103,8 +103,26 @@ internal actual fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels? = null
 internal actual fun encodeJpeg(p: Pixels): ByteArray? = null
 internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, scale: Double, x0: Double, y0: Double): Pixels? = null
 
-// Word files aren't laid out in the browser yet, so pages aren't checked for running over.
-internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>? = null
+// The Word file is laid out in memory, as everything is here, with text measured by the browser.
+internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>? = try {
+    if (!canMeasure()) null else {
+        val out = ByteBuilder(1 shl 16)
+        write(out)
+        val doc = io.github.baeseungwon1010.officecanvas.docx.DocxParser.parse(ZipArchive(ArraySource(out.toByteArray())))
+        try {
+            doc.pages.map { io.github.baeseungwon1010.officecanvas.hwpx.pageTexts(it.elements) }
+        } finally {
+            doc.resources?.close()
+        }
+    }
+} catch (e: Exception) {
+    null
+} catch (e: kotlin.OutOfMemoryError) {
+    null
+}
+
+@JsFun("() => typeof OffscreenCanvas !== 'undefined'")
+private external fun canMeasure(): Boolean
 
 actual typealias OutOfMemoryError = kotlin.OutOfMemoryError
 
