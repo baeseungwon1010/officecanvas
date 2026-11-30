@@ -143,10 +143,10 @@ internal object PdfArt {
         return white(s.fill) && white(s.stroke)
     }
 
-    /** The shapes drawn over a transparent [w] x [h] box at [x0], [y0], as PNG; null where the platform can't draw (a plain JVM). */
+    /** The shapes drawn over a transparent [w] x [h] box at [x0], [y0], as PNG when the bytes are asked for (none where the platform can't draw: a plain JVM). */
     private fun render(shapes: List<PdfShape>, x0: Double, y0: Double, w: Double, h: Double): PdfImages.Image? = try {
         val scale = min(MAX_SCALE, sqrt(MAX_PIXELS / (w * h))).coerceAtLeast(0.5)
         val pw = (w * scale).toInt().coerceAtLeast(1); val ph = (h * scale).toInt().coerceAtLeast(1)
-        rasterize(shapes, pw, ph, scale, x0, y0)?.let { px -> PdfImages.Image({ PdfImages.png(px.rgba(), pw, ph, true) }, true, pw, ph) }
+        PdfImages.Image({ rasterize(shapes, pw, ph, scale, x0, y0)?.let { px -> PdfImages.png(px.rgba(), pw, ph, true) to true } }, pw, ph)
     } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
 }

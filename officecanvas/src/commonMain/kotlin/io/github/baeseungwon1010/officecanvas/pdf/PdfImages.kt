@@ -24,14 +24,19 @@ internal object PdfImages {
     /** [data] is a PNG or JPEG file of [width] x [height] pixels. */
     /** A picture's file; [text] when it is text set as a picture (one color, the glyphs in a finer mask). */
     /**
-     * A picture as a file's bytes: JPEG, or PNG compressed only when [data] is first asked for (the
-     * passes that lay a converted document out only to measure it never need the bytes).
+     * A picture as a file's bytes, JPEG or PNG, made only when [data] or [png] is first asked for:
+     * the passes that lay a converted document out only to measure it never need them, so a PNG
+     * isn't compressed, a masked or CMYK JPEG isn't decoded and a drawing isn't drawn for them.
+     * [width] and [height] are its size in pixels as the PDF gives it.
      */
-    class Image(make: () -> ByteArray, val png: Boolean, val width: Int, val height: Int, val text: Boolean = false) {
-        constructor(data: ByteArray, png: Boolean, width: Int, height: Int, text: Boolean = false) : this({ data }, png, width, height, text)
+    class Image(make: () -> Pair<ByteArray, Boolean>?, val width: Int, val height: Int, val text: Boolean = false) {
+        constructor(data: ByteArray, png: Boolean, width: Int, height: Int, text: Boolean = false) : this({ data to png }, width, height, text)
 
-        /** The bytes, or null when making them failed (out of memory): the picture is then left out. */
-        val data: ByteArray? by lazy { try { make() } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null } }
+        private val made: Pair<ByteArray, Boolean>? by lazy { try { make() } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null } }
+
+        /** The bytes, or null when making them failed (out of memory, or nothing to draw with): the picture is then left out. */
+        val data: ByteArray? get() = made?.first
+        val png: Boolean get() = made?.second ?: true
     }
 
     const val MAX_PIXELS = 16_000_000L
@@ -62,13 +67,20 @@ internal object PdfImages {
     /** Pixels a CMYK JPEG is decoded to at most (halving it until it fits): six megapixels, 24 MB. */
     private const val MAX_RGB_PIXELS = 6_000_000L
 
-    /** A CMYK JPEG decoded and encoded again as RGB, or null where the platform can't decode it (a plain JVM) or it fails. */
-    private fun rgbJpeg(data: ByteArray): Image? = try {
-        decodeJpeg(data, MAX_RGB_PIXELS)?.let { px -> encodeJpeg(px)?.let { Image(it, false, px.width, px.height) } }
+    /** A CMYK JPEG decoded and encoded again as RGB (as PNG where the platform has no JPEG encoder: the
+     *  browser), with whether it is PNG; null where the platform can't decode it (a plain JVM) or it fails. */
+    private fun rgbJpeg(data: ByteArray): Pair<ByteArray, Boolean>? = try {
+        decodeJpeg(data, MAX_RGB_PIXELS)?.let { px ->
+            encodeJpeg(px)?.let { it to false } ?: run {
+                val rgb = ByteArray(px.width * px.height * 3)
+                for (i in px.argb.indices) { val c = px.argb[i]; rgb[3 * i] = (c shr 16).toByte(); rgb[3 * i + 1] = (c shr 8).toByte(); rgb[3 * i + 2] = c.toByte() }
+                png(rgb, px.width, px.height, false) to true
+            }
+        }
     } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
 
     /** A JPEG decoded, its soft mask applied as alpha, as PNG; null where the platform can't decode it or it fails. */
-    private fun maskedJpeg(doc: PdfDocument, data: ByteArray, smask: PdfStream): Image? = try {
+    private fun maskedJpeg(doc: PdfDocument, data: ByteArray, smask: PdfStream): Pair<ByteArray, Boolean>? = try {
         decodeJpeg(data, MAX_RGB_PIXELS)?.let { px ->
             val bw = px.width; val bh = px.height
             softMask(doc, smask, bw, bh)?.let { alpha ->
@@ -77,7 +89,7 @@ internal object PdfImages {
                     val c = px.argb[i]
                     rgba[i * 4] = (c shr 16).toByte(); rgba[i * 4 + 1] = (c shr 8).toByte(); rgba[i * 4 + 2] = c.toByte(); rgba[i * 4 + 3] = alpha[i]
                 }
-                Image({ png(rgba, bw, bh, true) }, true, bw, bh)
+                png(rgba, bw, bh, true) to true
             }
         }
     } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
@@ -151,8 +163,9 @@ internal object PdfImages {
             val inverted = doc.array(d["Decode"])?.items?.map { doc.num(it) }?.let { it.size == 8 && (0 until 4).all { k -> it[2 * k] == 1.0 && it[2 * k + 1] == 0.0 } } == true
             val cmyk = colorComponents(doc, d["ColorSpace"]) == 4
             // With a soft mask, the mask is applied (where it's clear the picture is, not black).
-            if (smask != null && (!cmyk || inverted)) maskedJpeg(doc, data, smask)?.let { return it }
-            if (inverted && cmyk) rgbJpeg(data)?.let { return it }
+            val jpeg = data
+            if (smask != null && (!cmyk || inverted)) return Image({ maskedJpeg(doc, jpeg, smask) ?: (if (inverted && cmyk) rgbJpeg(jpeg) else null) ?: (jpeg to false) }, w, h)
+            if (inverted && cmyk) return Image({ rgbJpeg(jpeg) ?: (jpeg to false) }, w, h)
             return Image(data, false, w, h)
         }
         if (w.toLong() * h > MAX_PIXELS) return null
@@ -182,7 +195,7 @@ internal object PdfImages {
                 rgba[o] = (fill shr 16).toByte(); rgba[o + 1] = (fill shr 8).toByte(); rgba[o + 2] = fill.toByte()
                 rgba[o + 3] = if (bit == paintOn) -1 else 0
             }
-            return Image({ png(rgba, w, h, true) }, true, w, h)
+            return Image({ png(rgba, w, h, true) to true }, w, h)
         }
         val cs = doc.resolve(d["ColorSpace"])
         val model = ColorModel.of(doc, cs) ?: ColorModel.Device(1)
@@ -222,7 +235,7 @@ internal object PdfImages {
             if (alpha != null) out[o + 3] = alpha[y * ow + x]
         }
         if (alpha != null && isShadow(out, alpha)) return null
-        return Image({ png(out, ow, oh, alpha != null) }, true, ow, oh, text = finer && colors.all { it == colors[0] })
+        return Image({ png(out, ow, oh, alpha != null) to true }, ow, oh, text = finer && colors.all { it == colors[0] })
     }
 
     /**

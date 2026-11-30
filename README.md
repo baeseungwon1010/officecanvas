@@ -107,7 +107,7 @@ Conversion runs on the calling thread and holds one page at a time. The `.hwpx` 
 
 ### In the browser
 
-The converter is common Kotlin code built for WebAssembly as well. `./gradlew :web:site` builds the page in `web/build/site` (the page, a worker and the module, about 270 KB compressed); it needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). Pages are kept to one page there too, with the Word layout measuring text with the browser's own fonts: on 40 real PDFs (607 pages) every converted file has the PDF's page count, against 35 without it. Vector drawings are drawn with the browser's OffscreenCanvas; CMYK and masked JPEGs are still left out. Document rendering is Android only for now.
+The converter is common Kotlin code built for WebAssembly as well. `./gradlew :web:site` builds the page in `web/build/site` (the page, a worker and the module, about 270 KB compressed); it needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). Pages are kept to one page there too, with the Word layout measuring text with the browser's own fonts: on 40 real PDFs (607 pages) every converted file has the PDF's page count, against 35 without it. Vector drawings are drawn with the browser's OffscreenCanvas, and JPEGs that must be decoded (CMYK, or with a soft mask) with the library's own decoder. Document rendering is Android only for now.
 
 ### Files from other people
 
