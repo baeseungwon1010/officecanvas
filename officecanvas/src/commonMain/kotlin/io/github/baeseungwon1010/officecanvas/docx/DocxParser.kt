@@ -600,11 +600,11 @@ internal object DocxParser {
 
         /** Where floating object [f] goes across, from the column's left edge. */
         private fun floatX(f: Floating, colWidth: Long, g: Geometry?): Long {
-            val (from, size) = when {
-                g == null -> 0L to colWidth
-                f.hFrom == "page" -> -g.left to g.width
-                f.hFrom == "leftMargin" -> -g.left to g.left
-                f.hFrom == "rightMargin" -> (g.width - g.right - g.left) to g.right
+            // (Not one `when` with `g == null` first: Kotlin/Wasm 2.1 makes that a switch on g's hash.)
+            val (from, size) = if (g == null) 0L to colWidth else when (f.hFrom) {
+                "page" -> -g.left to g.width
+                "leftMargin" -> -g.left to g.left
+                "rightMargin" -> (g.width - g.right - g.left) to g.right
                 else -> 0L to colWidth
             }
             return from + when (f.hAlign) {
