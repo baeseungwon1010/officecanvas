@@ -361,7 +361,7 @@ internal object PdfImages {
             raw[y * (w * bpp + 1)] = 0
             pixels.copyInto(raw, y * (w * bpp + 1) + 1, y * w * bpp, y * w * bpp + w * bpp)
         }
-        val z = Deflate.deflate(raw, zlib = true)
+        val z = Deflate.deflate(raw, zlib = true, fast = true)
         val out = ByteBuilder(z.size + 64)
         out.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10))
         fun chunk(type: String, data: ByteArray) {

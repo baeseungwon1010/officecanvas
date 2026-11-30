@@ -7,10 +7,31 @@ package io.github.baeseungwon1010.officecanvas.base
  */
 internal object Deflate {
 
-    fun deflate(data: ByteArray, zlib: Boolean = false): ByteArray {
-        val out = ByteBuilder(data.size / 3 + 64)
-        DeflateStream(out, zlib).apply { write(data, 0, data.size); finish() }
-        return out.toByteArray()
+    /**
+     * [data] deflated. [fast] hashes only the ends of long matches: much faster on a picture's empty
+     * rows, a little bigger on other repetitive data.
+     */
+    fun deflate(data: ByteArray, zlib: Boolean = false, fast: Boolean = false): ByteArray {
+        // At once, from the array itself (a stream would copy it a piece at a time into its window).
+        val out = BitWriter(data.size / 3 + 64)
+        if (zlib) { out.byte(0x78); out.byte(0x9C) }
+        Encoder(data, 0, data.size, out, last = true, fast).run()
+        out.flush()
+        if (zlib) out.bytes.be32(adler32(1L, data, 0, data.size))
+        return out.bytes.toByteArray()
+    }
+
+    /** Adler-32 (RFC 1950) of [len] bytes at [off] continued from [adler]; the sums are taken modulo 65521 only every 5552 bytes, as zlib does. */
+    fun adler32(adler: Long, x: ByteArray, off: Int, len: Int): Long {
+        var a = adler and 0xFFFF; var b = adler ushr 16
+        var i = off
+        val end = off + len
+        while (i < end) {
+            val stop = minOf(end, i + 5552)
+            while (i < stop) { a += x[i++].toInt() and 0xFF; b += a }
+            a %= 65521; b %= 65521
+        }
+        return (b shl 16) or a
     }
 
     class BitWriter(initial: Int) {
@@ -33,25 +54,34 @@ internal object Deflate {
     private const val HASH_BITS = 15
     private const val MAX_CHAIN = 64
     private const val GOOD_ENOUGH = 128
+    /** Matches longer than this have only their ends hashed, when fast. */
+    private const val LONG_MATCH = 32
     /** Symbols in a block before it is coded. */
     private const val BLOCK_SYMBOLS = 1 shl 15
 
     /** Codes [data] from [start] to [end], with the bytes before [start] (up to a window) to match against. */
-    class Encoder(val data: ByteArray, private val start: Int, private val end: Int, val out: BitWriter, private val last: Boolean) {
-        private val head = IntArray(1 shl HASH_BITS) { -1 }
-        private val prev = IntArray(WINDOW)
+    class Encoder(val data: ByteArray, private val start: Int, private val end: Int, val out: BitWriter, private val last: Boolean, private val fast: Boolean = false) {
+        // Tables no bigger than the data needs: a document may have hundreds of small pictures to deflate.
+        private val span = (end - maxOf(0, start - WINDOW)).coerceAtLeast(1)
+        private val hashBits = (32 - (span - 1).countLeadingZeroBits()).coerceIn(8, HASH_BITS)
+        private val head = IntArray(1 shl hashBits).also { it.fill(-1) }
+        // (Positions in reach are fewer than this apart, so none share a slot.)
+        private val prevMask = minOf(WINDOW, 1 shl (32 - (span - 1).countLeadingZeroBits())) - 1
+        private val prev = IntArray(prevMask + 1)
         // A block's symbols: a literal byte, or (length, distance) with length >= 3.
-        private val lit = IntArray(BLOCK_SYMBOLS)
-        private val dist = IntArray(BLOCK_SYMBOLS)
+        private val cap = minOf(BLOCK_SYMBOLS, end - start + 1)
+        private val lit = IntArray(cap)
+        private val dist = IntArray(cap)
         private var nsym = 0
         private var blockStart = start
 
-        private fun hash(i: Int) = ((data.u8(i) shl 10) xor (data.u8(i + 1) shl 5) xor data.u8(i + 2)) and ((1 shl HASH_BITS) - 1)
+        // Multiplicative, so a short table still mixes all three bytes.
+        private fun hash(i: Int) = (((data.u8(i) shl 16) or (data.u8(i + 1) shl 8) or data.u8(i + 2)) * -0x61c88647) ushr (32 - hashBits)
 
         private fun insert(i: Int) {
             if (i + 2 >= end) return
             val h = hash(i)
-            prev[i and (WINDOW - 1)] = head[h]
+            prev[i and prevMask] = head[h]
             head[h] = i
         }
 
@@ -71,14 +101,15 @@ internal object Deflate {
                             while (l < maxLen && data[cand + l] == data[i + l]) l++
                             if (l > bestLen) { bestLen = l; bestDist = i - cand; if (l >= GOOD_ENOUGH || l == maxLen) break }
                         }
-                        val p = prev[cand and (WINDOW - 1)]
+                        val p = prev[cand and prevMask]
                         if (p >= cand) break
                         cand = p
                     }
                 }
                 if (bestLen >= MIN_MATCH) {
                     lit[nsym] = bestLen; dist[nsym] = bestDist; nsym++
-                    for (k in 0 until bestLen) insert(i + k)
+                    if (!fast || bestLen <= LONG_MATCH) for (k in 0 until bestLen) insert(i + k)
+                    else { for (k in 0 until 4) insert(i + k); for (k in bestLen - 4 until bestLen) insert(i + k) }
                     i += bestLen
                 } else {
                     lit[nsym] = data.u8(i); dist[nsym] = 0; nsym++
@@ -287,15 +318,8 @@ internal class DeflateStream(private val sink: ByteSink, private val zlib: Boole
 
     private fun adler(x: ByteArray, off: Int, len: Int) {
         if (!zlib) return
-        // The sums are taken modulo 65521 only every 5552 bytes (as zlib does; it can't overflow 32 bits unsigned, so a Long here).
-        var i = off
-        val end = off + len
-        while (i < end) {
-            val stop = minOf(end, i + 5552)
-            var sa = a.toLong(); var sb = b.toLong()
-            while (i < stop) { sa += x[i++].toInt() and 0xFF; sb += sa }
-            a = (sa % 65521).toInt(); b = (sb % 65521).toInt()
-        }
+        val r = Deflate.adler32((b.toLong() shl 16) or a.toLong(), x, off, len)
+        a = (r and 0xFFFF).toInt(); b = (r ushr 16).toInt()
     }
 
     private fun code(last: Boolean) {
