@@ -511,7 +511,7 @@ internal object DocxParser {
                 val decor = ArrayList<HwpxElement>()
                 headers[variant]?.let { decor += it.placed(g, bodyY, g.header - bodyY) }
                 footers[variant]?.let { decor += it.placed(g, bodyY, footerTop - bodyY) }
-                HwpxPage(g.width, g.height, (border + decor + elements).map { it.replacingText(PAGE_NUMBER_MARK, shown) }, g.left, bodyY)
+                HwpxPage(g.width, g.height, (border + decor + elements).map { it.replacingText(PAGE_NUMBER_MARK, shown) }, g.left, bodyY, g.bodyWidth, bodyHeight)
             }.also { firstPageNumber += pages.size }
         }
 

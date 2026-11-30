@@ -13,3 +13,6 @@ internal class EquationExtent(val width: Float, val ascent: Float, val descent: 
 
 /** [tree] typeset at [sizeHu] as it will be drawn, or null when it can't be. */
 internal expect fun equationExtent(tree: EqNode, sizeHu: Float, colorArgb: Int): EquationExtent?
+
+/** [eq] drawn into its box, [pxPerHu] pixels a unit, over transparency; null where the platform can't draw it. */
+internal expect fun rasterizeEquation(eq: HwpxElement.Equation, pxPerHu: Float): io.github.baeseungwon1010.officecanvas.base.Pixels?

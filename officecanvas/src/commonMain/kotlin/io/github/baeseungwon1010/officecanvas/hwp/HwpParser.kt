@@ -506,7 +506,8 @@ internal object HwpParser {
             val pg = PageDecor.Geometry(g.widthHu, g.heightHu, g.bodyXHu, g.bodyYHu, g.rightHu, g.bottomHu, g.headerHu, g.footerHu)
             for ((index, elements) in flow?.finish().orEmpty()) {
                 val number = decor.number(index, pageNumber).also { pageNumber = it }
-                pages += HwpxPage(g.widthHu, g.heightHu, decor.at(index).elements(number, pg, decor.hidingAt(index)) + elements.map { it.withPageNumber(number) }, g.bodyXHu, g.bodyYHu)
+                pages += HwpxPage(g.widthHu, g.heightHu, decor.at(index).elements(number, pg, decor.hidingAt(index)) + elements.map { it.withPageNumber(number) }, g.bodyXHu, g.bodyYHu,
+                    g.widthHu - g.bodyXHu - g.rightHu, g.heightHu - g.bodyYHu - g.bottomHu - g.footerHu)
             }
         }
 
@@ -628,7 +629,8 @@ internal object HwpParser {
             spans[spans.size - 1] = spans.last().copy(text = spans.last().text.trimEnd())
             return HwpxElement.TextRun(
                 xHu = line.x, yHu = line.y, widthHu = line.width, heightHu = line.textHeight, spans = spans,
-                baselineHu = line.baseline.takeIf { it > 0 } ?: (line.textHeight * 85 / 100), align = align, lastLine = last
+                baselineHu = line.baseline.takeIf { it > 0 } ?: (line.textHeight * 85 / 100), align = align, lastLine = last,
+                spaceAfter = text.getOrNull(end - 1)?.isWhitespace() == true
             )
         }
 

@@ -64,3 +64,6 @@ private fun flatten(n: EqNode, depth: Int = 0): String = if (depth > 40) "" else
     is EqNode.Row -> n.items.joinToString("") { flatten(it, depth + 1) }
     else -> ""
 }
+
+/** (Not drawn in the browser yet.) */
+internal actual fun rasterizeEquation(eq: HwpxElement.Equation, pxPerHu: Float): io.github.baeseungwon1010.officecanvas.base.Pixels? = null

@@ -168,7 +168,7 @@ internal object HwpxParser {
             val number = decor.number(index, st.pageNumber).also { st.pageNumber = it }
             geometry to HwpxPage(geometry.widthHu, geometry.heightHu,
                 decor.at(index).elements(number, pg, decor.hidingAt(index)) + elements.map { it.withPageNumber(number) },
-                geometry.bodyXHu, geometry.bodyYHu)
+                geometry.bodyXHu, geometry.bodyYHu, geometry.widthHu - geometry.bodyXHu - geometry.rightHu, geometry.heightHu - geometry.bodyYHu - geometry.bottomHu)
         }
     }
 
@@ -490,7 +490,7 @@ internal object HwpxParser {
             xHu = seg.long("horzpos"), yHu = seg.long("vertpos"), widthHu = seg.long("horzsize"),
             heightHu = height, spans = spans.trimEndSpaces(),
             baselineHu = seg.longOrNull("baseline") ?: (height * 85 / 100),
-            align = align, lastLine = lastLine
+            align = align, lastLine = lastLine, spaceAfter = spans.lastOrNull()?.text?.lastOrNull()?.isWhitespace() == true
         )
     }
 

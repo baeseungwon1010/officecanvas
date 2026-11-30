@@ -32,13 +32,16 @@ internal data class HwpxDoc(
 )
 
 /** Element positions are relative to the body area, as Hangul saves them;
- *  [bodyXHu]/[bodyYHu] is where that area starts on the page. */
+ *  [bodyXHu]/[bodyYHu] is where that area starts on the page, and [bodyWidthHu] x
+ *  [bodyHeightHu] its size (0: not known). Headers and footers lie above and below it. */
 internal data class HwpxPage(
     val widthHu: Long,
     val heightHu: Long,
     val elements: List<HwpxElement>,
     val bodyXHu: Long = 0,
-    val bodyYHu: Long = 0
+    val bodyYHu: Long = 0,
+    val bodyWidthHu: Long = 0,
+    val bodyHeightHu: Long = 0
 )
 
 /** Paragraph alignment. JUSTIFY stretches every line but a paragraph's last;
@@ -125,7 +128,9 @@ internal sealed class HwpxElement {
         val baselineHu: Long = heightHu * 85 / 100,
         val align: ParaAlign = ParaAlign.LEFT,
         /** The paragraph's last line, which JUSTIFY leaves unstretched. */
-        val lastLine: Boolean = true
+        val lastLine: Boolean = true,
+        /** Spaces the line ended in were dropped (they take no room): the text goes on after a space. */
+        val spaceAfter: Boolean = false
     ) : HwpxElement() {
         val text: String get() = spans.joinToString("") { it.text }
         val sizePt: Float get() = spans.maxOfOrNull { it.style.sizePt } ?: 10f
@@ -144,7 +149,10 @@ internal sealed class HwpxElement {
         val headerRows: Int = 0,
         /** Rows may be cut at a page's end (Word); otherwise only a row taller
          *  than a page is (Hangul). */
-        val rowsBreak: Boolean = false
+        val rowsBreak: Boolean = false,
+        /** The rest of a table the page before broke, its first [repeatedRows] the header repeated. */
+        val continued: Boolean = false,
+        val repeatedRows: Int = 0
     ) : HwpxElement()
 
     data class ImageEl(

@@ -191,7 +191,7 @@ internal object HwpmlParser {
                 }
                 y = next
             }
-            return flow.finish().map { (_, elements) -> HwpxPage(pageW, pageH, elements, bodyX, bodyY) }
+            return flow.finish().map { (_, elements) -> HwpxPage(pageW, pageH, elements, bodyX, bodyY, bodyW, bodyH) }
         }
 
         /** A floating object at its offsets: from the paper, the page (both counted
