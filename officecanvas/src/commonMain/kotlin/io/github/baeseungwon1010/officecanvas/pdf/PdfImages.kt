@@ -3,6 +3,7 @@ package io.github.baeseungwon1010.officecanvas.pdf
 import io.github.baeseungwon1010.officecanvas.base.OutOfMemoryError
 
 import io.github.baeseungwon1010.officecanvas.base.Deflate
+import io.github.baeseungwon1010.officecanvas.base.Pixels
 
 import io.github.baeseungwon1010.officecanvas.base.Crc32
 
@@ -67,8 +68,8 @@ internal object PdfImages {
     /** Pixels a CMYK JPEG is decoded to at most (halving it until it fits): six megapixels, 24 MB. */
     private const val MAX_RGB_PIXELS = 6_000_000L
 
-    /** A CMYK JPEG decoded and encoded again as RGB (as PNG where the platform has no JPEG encoder: the
-     *  browser), with whether it is PNG; null where the platform can't decode it (a plain JVM) or it fails. */
+    /** A CMYK JPEG decoded and encoded again as RGB (as PNG where it can't be encoded), with whether it
+     *  is PNG; null where the platform can't decode it (a plain JVM) or it fails. */
     private fun rgbJpeg(data: ByteArray): Pair<ByteArray, Boolean>? = try {
         decodeJpeg(data, MAX_RGB_PIXELS)?.let { px ->
             encodeJpeg(px)?.let { it to false } ?: run {
@@ -361,6 +362,27 @@ internal object PdfImages {
             raw[y * (w * bpp + 1)] = 0
             pixels.copyInto(raw, y * (w * bpp + 1) + 1, y * w * bpp, y * w * bpp + w * bpp)
         }
+        return pngOf(raw, w, h, alpha)
+    }
+
+    /** [p] as an RGBA PNG. */
+    fun png(p: Pixels): ByteArray {
+        val w = p.width; val h = p.height
+        val raw = ByteArray((w * 4 + 1) * h)
+        var o = 0; var i = 0
+        for (y in 0 until h) {
+            raw[o++] = 0
+            for (x in 0 until w) {
+                val c = p.argb[i++]
+                raw[o] = (c shr 16).toByte(); raw[o + 1] = (c shr 8).toByte(); raw[o + 2] = c.toByte(); raw[o + 3] = (c ushr 24).toByte()
+                o += 4
+            }
+        }
+        return pngOf(raw, w, h, alpha = true)
+    }
+
+    /** A PNG of [raw] rows, each a filter byte (none) and the pixels. */
+    private fun pngOf(raw: ByteArray, w: Int, h: Int, alpha: Boolean): ByteArray {
         val z = Deflate.deflate(raw, zlib = true, fast = true)
         val out = ByteBuilder(z.size + 64)
         out.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10))

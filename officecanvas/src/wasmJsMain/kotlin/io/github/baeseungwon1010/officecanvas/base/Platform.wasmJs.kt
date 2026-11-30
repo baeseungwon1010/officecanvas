@@ -1,6 +1,8 @@
 package io.github.baeseungwon1010.officecanvas.base
 
 import io.github.baeseungwon1010.officecanvas.pdf.PdfShape
+import kotlin.wasm.unsafe.UnsafeWasmMemoryApi
+import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
 internal actual fun tempStore(): TempStore = MemoryStore()
 
@@ -98,7 +100,6 @@ internal actual fun bidiLevels(text: String, rtlBase: Boolean): ByteArray {
     return out
 }
 
-// Pictures aren't decoded or drawn in the browser yet: CMYK and masked JPEGs, and vector drawings, are left out.
 // The browser decodes JPEGs only asynchronously, so they are decoded here (base/Jpeg); there is no
 // encoder, and a CMYK JPEG made RGB is written as PNG instead.
 internal actual fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels? = Jpeg.decode(data, maxPixels)
@@ -127,10 +128,10 @@ private external fun artClip(c: JsAny, x0: Double, y0: Double, x1: Double, y1: D
 private external fun artFill(c: JsAny, color: String, evenOdd: Boolean)
 @JsFun("(c, color, w) => { c.strokeStyle = color; c.lineWidth = w; c.stroke(); }")
 private external fun artStroke(c: JsAny, color: String, width: Double)
-@JsFun("(c, w, h) => new DataView(c.getImageData(0, 0, w, h).data.buffer)")
-private external fun artPixels(c: JsAny, w: Int, h: Int): JsAny
-@JsFun("(v, i) => v.getInt32(i, false)")
-private external fun artPixel(v: JsAny, i: Int): Int
+// The pixels copied at once into the module's memory at [addr] (a call per pixel took longer than the drawing).
+// (wasmExports is the module the generated loader holds, in whose scope this function is placed.)
+@JsFun("(c, w, h, addr) => { new Uint8Array(wasmExports.memory.buffer, addr, w * h * 4).set(c.getImageData(0, 0, w, h).data); }")
+private external fun artPixels(c: JsAny, w: Int, h: Int, addr: Int)
 
 private fun cssColor(rgb: Int, alpha: Double): String =
     "rgba(${(rgb shr 16) and 0xFF},${(rgb shr 8) and 0xFF},${rgb and 0xFF},${(alpha * 255).toInt().coerceIn(0, 255) / 255.0})"
@@ -156,12 +157,18 @@ internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, s
             s.stroke?.let { artStroke(c, cssColor(it, s.strokeAlpha), s.lineWidth) }
             artRestore(c)
         }
-        // RGBA bytes, read four at a time, to ARGB.
-        val v = artPixels(c, width, height)
-        val px = IntArray(width * height) { i -> artPixel(v, i * 4).let { rgba -> (rgba ushr 8) or (rgba shl 24) } }
-        Pixels(width, height, px)
+        Pixels(width, height, readPixels(c, width, height))
     }
 } catch (e: Exception) { null } catch (e: kotlin.OutOfMemoryError) { null }
+
+/** The canvas's RGBA pixels as ARGB. */
+@OptIn(UnsafeWasmMemoryApi::class)
+private fun readPixels(c: JsAny, width: Int, height: Int): IntArray = withScopedMemoryAllocator { a ->
+    val p = a.allocate(width * height * 4)
+    artPixels(c, width, height, p.address.toInt())
+    // Read four bytes at a time, little-endian: R, G, B, A from the low byte up.
+    IntArray(width * height) { i -> (p + i * 4).loadInt().let { abgr -> (abgr and 0xFF00FF00.toInt()) or ((abgr and 0xFF) shl 16) or ((abgr ushr 16) and 0xFF) } }
+}
 
 // The Word file is laid out in memory, as everything is here, with text measured by the browser.
 internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>? = try {

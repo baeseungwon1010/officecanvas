@@ -525,7 +525,7 @@ internal object Jpeg {
                             val t = ycc(c, m, ye)
                             c = 255 - ((t shr 16) and 0xFF); m = 255 - ((t shr 8) and 0xFF); ye = 255 - (t and 0xFF)
                         }
-                        all[i] = rgb(c * k / 255, m * k / 255, ye * k / 255)
+                        all[i] = rgb(div255(c * k), div255(m * k), div255(ye * k))
                     }
                 }
             }
@@ -545,6 +545,9 @@ internal object Jpeg {
         }
 
         private fun rgb(r: Int, g: Int, b: Int) = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+
+        /** [x] / 255 for x up to 65535, without dividing (exact over that range; the product stays under 2^31). */
+        private fun div255(x: Int) = (x * 0x8081) shr 23
 
         /** libjpeg's YCbCr to RGB (jdcolor.c), in its fixed-point tables. */
         private fun ycc(y: Int, cb: Int, cr: Int): Int {

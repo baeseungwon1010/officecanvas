@@ -29,17 +29,7 @@ internal expect fun bidiClass(cp: Int): BidiClass
 internal expect fun bidiLevels(text: String, rtlBase: Boolean): ByteArray
 
 /** Decoded pixels, ARGB (not premultiplied). */
-internal class Pixels(val width: Int, val height: Int, val argb: IntArray) {
-    /** The pixels as RGBA bytes. */
-    fun rgba(): ByteArray {
-        val out = ByteArray(width * height * 4)
-        for (i in 0 until width * height) {
-            val c = argb[i]
-            out[4 * i] = (c shr 16).toByte(); out[4 * i + 1] = (c shr 8).toByte(); out[4 * i + 2] = c.toByte(); out[4 * i + 3] = (c ushr 24).toByte()
-        }
-        return out
-    }
-}
+internal class Pixels(val width: Int, val height: Int, val argb: IntArray)
 
 /** A JPEG decoded, halved until it has at most [maxPixels]; null where the platform can't decode it, or it fails. */
 internal expect fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels?
