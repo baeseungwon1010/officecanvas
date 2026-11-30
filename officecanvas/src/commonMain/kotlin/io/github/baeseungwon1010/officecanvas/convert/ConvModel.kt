@@ -94,7 +94,9 @@ internal class ConvRun(
     /** Right-to-left text (in reading order). */
     val rtl: Boolean = false,
     /** The font for complex scripts (Arabic, Hebrew, Thai, Indic), when it isn't [font]. */
-    val csFont: String? = null
+    val csFont: String? = null,
+    /** A picture set in the line like a character ([text] is one object character then). */
+    val image: ConvImage? = null
 )
 
 internal class ConvBorder(val width: Double, val color: Int)
@@ -115,7 +117,11 @@ internal class ConvTable(
     val rowHeights: List<Double>,
     val cells: List<ConvCell>,
     val spaceBefore: Double = 0.0
-) : ConvBlock()
+) : ConvBlock() {
+    /** The rest of a table the page before broke (its first [repeatedRows] rows the header again): it may join that one. */
+    var continued: Boolean = false
+    var repeatedRows: Int = 0
+}
 
 /** A picture: PNG or JPEG data, its size on the page, and where it sits. */
 internal class ConvImage(

@@ -62,7 +62,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
             sections += Spool()
             section = page
         }
-        val breakPage = !newSection
+        // (A page that goes on from the one before, a table or paragraph run over, takes no break of its own.)
+        val breakPage = !newSection && !page.continues
         var first = true
         val blocks = page.blocks.ifEmpty { listOf(ConvParagraph(emptyList())) }
         for (b in blocks) {
@@ -123,6 +124,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         if (p.runs.isEmpty() && p.image == null && lead.isEmpty()) into.append("<hp:run charPrIDRef=\"$firstChar\"/>")
         for (r in p.runs) {
             if (r.text.isEmpty()) continue
+            r.image?.let { img -> into.append("<hp:run charPrIDRef=\"${charPr(r)}\">").append(picture(img, floating = false)).append("</hp:run>") }
+            if (r.image != null) continue
             into.append("<hp:run charPrIDRef=\"${charPr(r)}\">")
             if (r.field == "PAGE") {
                 into.append("<hp:ctrl><hp:autoNum num=\"1\" numType=\"PAGE\"><hp:autoNumFormat type=\"DIGIT\" userChar=\"\" prefixChar=\"\" suffixChar=\"\" supscript=\"0\"/></hp:autoNum></hp:ctrl>")

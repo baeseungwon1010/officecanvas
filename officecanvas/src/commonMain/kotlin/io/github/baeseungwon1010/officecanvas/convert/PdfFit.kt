@@ -76,13 +76,13 @@ internal object PdfFit {
         is ConvParagraph -> {
             val size = b.runs.maxOfOrNull { it.size } ?: 0.0
             val runs = if (width == 100) b.runs else b.runs.map { r ->
-                ConvRun(r.text, r.font, r.size, r.bold, r.italic, r.underline, r.color, r.script, r.field, r.spacing, max(50, r.scale * width / 100), r.mono, r.serif, r.rtl, r.csFont)
+                ConvRun(r.text, r.font, r.size, r.bold, r.italic, r.underline, r.color, r.script, r.field, r.spacing, max(50, r.scale * width / 100), r.mono, r.serif, r.rtl, r.csFont, r.image)
             }
             ConvParagraph(runs, b.align, b.leftIndent, b.rightIndent, b.firstLine, b.spaceBefore * f,
                 b.lineHeight?.let { max(it * f, size * 1.05) }, b.image, b.tabs, b.shading, b.rightTabs, b.rtl).also { it.at = b.at; it.runsOn = b.runsOn }
         }
         is ConvTable -> ConvTable(b.x, b.colWidths, b.rowHeights.map { it * f },
             b.cells.map { c -> ConvCell(c.row, c.col, c.rowSpan, c.colSpan, c.blocks.map { tighten(it, f, width) }, c.fill, c.top, c.bottom, c.left, c.right, c.vAlign) },
-            b.spaceBefore * f).also { it.at = b.at }
+            b.spaceBefore * f).also { it.at = b.at; it.continued = b.continued; it.repeatedRows = b.repeatedRows }
     }
 }

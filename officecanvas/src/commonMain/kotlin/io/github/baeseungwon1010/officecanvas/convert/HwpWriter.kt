@@ -64,7 +64,7 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
         }
         var first = true
         for (b in page.blocks.ifEmpty { listOf(ConvParagraph(emptyList())) }) {
-            val breakBefore = first && !newSection
+            val breakBefore = first && !newSection && !page.continues
             val floats = if (first) page.floating else emptyList()
             when (b) {
                 is ConvParagraph -> paragraph(body, 0, b, breakBefore, floats)
@@ -125,6 +125,8 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
         for (run in p.runs) {
             if (run.text.isEmpty()) continue
             t.shape(charShape(run))
+            run.image?.let { img -> t.control(11, "gso "); children += { r, l -> picture(r, l, img, floating = false) } }
+            if (run.image != null) continue
             if (run.field == "PAGE") {
                 t.control(18, "atno"); children += { r, l -> autoNumber(r, l) }
                 continue

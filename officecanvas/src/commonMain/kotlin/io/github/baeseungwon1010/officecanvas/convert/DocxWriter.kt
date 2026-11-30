@@ -234,6 +234,7 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
 
     private fun run(r: ConvRun) {
         if (r.text.isEmpty()) return
+        r.image?.let { img -> body.append("<w:r><w:rPr>").append(rPr(r)).append("</w:rPr>").append(inline(img)).append("</w:r>"); return }
         if (r.field != null) {
             val p = rPr(r)
             body.append("<w:r><w:rPr>$p</w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:rPr>$p</w:rPr><w:instrText xml:space=\"preserve\"> ${r.field} </w:instrText></w:r>")
