@@ -101,7 +101,65 @@ internal actual fun bidiLevels(text: String, rtlBase: Boolean): ByteArray {
 // Pictures aren't decoded or drawn in the browser yet: CMYK and masked JPEGs, and vector drawings, are left out.
 internal actual fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels? = null
 internal actual fun encodeJpeg(p: Pixels): ByteArray? = null
-internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, scale: Double, x0: Double, y0: Double): Pixels? = null
+// Vector art is drawn with the worker's OffscreenCanvas, the way Android draws it with its Canvas.
+@JsFun("""(w, h, s, x0, y0) => {
+    if (typeof OffscreenCanvas === 'undefined') return null;
+    const c = new OffscreenCanvas(w, h).getContext('2d');
+    if (!c) return null;
+    c.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
+    return c;
+}""")
+private external fun artCanvas(w: Int, h: Int, scale: Double, x0: Double, y0: Double): JsAny?
+@JsFun("(c) => c.beginPath()") private external fun artBegin(c: JsAny)
+@JsFun("(c, x, y) => c.moveTo(x, y)") private external fun artMove(c: JsAny, x: Double, y: Double)
+@JsFun("(c, x, y) => c.lineTo(x, y)") private external fun artLine(c: JsAny, x: Double, y: Double)
+@JsFun("(c, a, b, d, e, x, y) => c.bezierCurveTo(a, b, d, e, x, y)")
+private external fun artCurve(c: JsAny, x1: Double, y1: Double, x2: Double, y2: Double, x: Double, y: Double)
+@JsFun("(c) => c.closePath()") private external fun artClose(c: JsAny)
+@JsFun("(c, x, y, w, h) => c.rect(x, y, w, h)") private external fun artRect(c: JsAny, x: Double, y: Double, w: Double, h: Double)
+@JsFun("(c, x0, y0, x1, y1) => { c.save(); const p = new Path2D(); p.rect(x0, y0, x1 - x0, y1 - y0); c.clip(p); }")
+private external fun artClip(c: JsAny, x0: Double, y0: Double, x1: Double, y1: Double)
+@JsFun("(c) => c.save()") private external fun artSave(c: JsAny)
+@JsFun("(c) => c.restore()") private external fun artRestore(c: JsAny)
+@JsFun("(c, color, evenOdd) => { c.fillStyle = color; c.fill(evenOdd ? 'evenodd' : 'nonzero'); }")
+private external fun artFill(c: JsAny, color: String, evenOdd: Boolean)
+@JsFun("(c, color, w) => { c.strokeStyle = color; c.lineWidth = w; c.stroke(); }")
+private external fun artStroke(c: JsAny, color: String, width: Double)
+@JsFun("(c, w, h) => new DataView(c.getImageData(0, 0, w, h).data.buffer)")
+private external fun artPixels(c: JsAny, w: Int, h: Int): JsAny
+@JsFun("(v, i) => v.getInt32(i, false)")
+private external fun artPixel(v: JsAny, i: Int): Int
+
+private fun cssColor(rgb: Int, alpha: Double): String =
+    "rgba(${(rgb shr 16) and 0xFF},${(rgb shr 8) and 0xFF},${rgb and 0xFF},${(alpha * 255).toInt().coerceIn(0, 255) / 255.0})"
+
+internal actual fun rasterize(shapes: List<PdfShape>, width: Int, height: Int, scale: Double, x0: Double, y0: Double): Pixels? = try {
+    val c = artCanvas(width, height, scale, x0, y0)
+    if (c == null) null else {
+        for (s in shapes) {
+            val clip = s.clip
+            if (clip != null) artClip(c, clip[0], clip[1], clip[2], clip[3]) else artSave(c)
+            artBegin(c)
+            for (sp in s.subpaths) {
+                if (sp.isEmpty()) continue
+                artMove(c, sp[0][0], sp[0][1])
+                for (k in 1 until sp.size) {
+                    val p = sp[k]
+                    if (p.size >= 6) artCurve(c, p[2], p[3], p[4], p[5], p[0], p[1]) else artLine(c, p[0], p[1])
+                }
+                if (sp.size > 2 && kotlin.math.abs(sp.last()[0] - sp[0][0]) < 0.01 && kotlin.math.abs(sp.last()[1] - sp[0][1]) < 0.01) artClose(c)
+            }
+            for (r in s.rects) artRect(c, r[0], r[1], r[2], r[3])
+            s.fill?.let { artFill(c, cssColor(it, s.fillAlpha), s.evenOdd) }
+            s.stroke?.let { artStroke(c, cssColor(it, s.strokeAlpha), s.lineWidth) }
+            artRestore(c)
+        }
+        // RGBA bytes, read four at a time, to ARGB.
+        val v = artPixels(c, width, height)
+        val px = IntArray(width * height) { i -> artPixel(v, i * 4).let { rgba -> (rgba ushr 8) or (rgba shl 24) } }
+        Pixels(width, height, px)
+    }
+} catch (e: Exception) { null } catch (e: kotlin.OutOfMemoryError) { null }
 
 // The Word file is laid out in memory, as everything is here, with text measured by the browser.
 internal actual fun docxPageTexts(write: (ByteSink) -> Unit): List<List<String>>? = try {
