@@ -61,7 +61,7 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // (Room for big documents parsed twice over, by the JDK and by ours, in XmlParserTest.)
     maxHeapSize = "2g"
-    listOf("officecanvas.input", "officecanvas.output", "officecanvas.longSide", "officecanvas.fuzz", "officecanvas.fuzzSeed", "officecanvas.format", "officecanvas.xmlCorpus").forEach { key ->
+    listOf("officecanvas.input", "officecanvas.output", "officecanvas.longSide", "officecanvas.fuzz", "officecanvas.fuzzSeed", "officecanvas.format", "officecanvas.xmlCorpus", "officecanvas.jpegCorpus").forEach { key ->
         project.findProperty(key)?.let { systemProperty(key, it) }
     }
 }

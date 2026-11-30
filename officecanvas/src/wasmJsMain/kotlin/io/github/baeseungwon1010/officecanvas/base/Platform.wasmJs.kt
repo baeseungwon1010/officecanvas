@@ -99,7 +99,9 @@ internal actual fun bidiLevels(text: String, rtlBase: Boolean): ByteArray {
 }
 
 // Pictures aren't decoded or drawn in the browser yet: CMYK and masked JPEGs, and vector drawings, are left out.
-internal actual fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels? = null
+// The browser decodes JPEGs only asynchronously, so they are decoded here (base/Jpeg); there is no
+// encoder, and a CMYK JPEG made RGB is written as PNG instead.
+internal actual fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels? = Jpeg.decode(data, maxPixels)
 internal actual fun encodeJpeg(p: Pixels): ByteArray? = null
 // Vector art is drawn with the worker's OffscreenCanvas, the way Android draws it with its Canvas.
 @JsFun("""(w, h, s, x0, y0) => {
