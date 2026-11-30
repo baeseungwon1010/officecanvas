@@ -1,5 +1,6 @@
 package io.github.baeseungwon1010.officecanvas.convert
 
+import io.github.baeseungwon1010.officecanvas.pdf.PdfImages
 import io.github.baeseungwon1010.officecanvas.ConvertFormat
 import io.github.baeseungwon1010.officecanvas.base.ByteSink
 import io.github.baeseungwon1010.officecanvas.base.ByteSource
@@ -20,6 +21,9 @@ internal object PdfConversion {
 
     /** Documents up to this long are laid out again to keep each PDF page to one page. */
     private const val MAX_FIT_PAGES = 300
+
+    /** A white pixel as PNG: what a picture is while the document is laid out only to be measured. */
+    private val PLACEHOLDER: ByteArray by lazy { PdfImages.png(byteArrayOf(-1, -1, -1), 1, 1, false) }
 
     class NoPagesException : Exception("the PDF has no pages")
 
@@ -98,6 +102,10 @@ internal object PdfConversion {
                 hangul > latin -> if (serif > sans) "바탕" else "맑은 고딕"
                 else -> if (serif > sans) "Times New Roman" else "Arial"
             }
+            // The pages as read for measuring, kept from one round of PdfFit to the next: their pictures
+            // are placeholders, so they hold little, and reading a page is the slow part (above all in
+            // the browser). The document itself is read again, with its pictures.
+            val measured = HashMap<Int, ConvPage>()
             // Pages as laid out, [tight]er where that was needed, [mark]ed for PdfFit.
             fun writePages(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) {
                 // A page is written once the next is read, so a paragraph run onto that one joins it
@@ -117,14 +125,21 @@ internal object PdfConversion {
                     sink.page(joined?.first ?: prev)
                     pending = joined?.second ?: page
                 }
-                for ((i, p) in pages.withIndex()) {
+                fun read(i: Int, p: PdfDocument.Page): ConvPage {
                     val c = reader.read(p)
                     val pictures = c.pictures.mapNotNull { pic ->
                         // (Drawings float where they were: in the flow, a decoration or a box drawn round
                         // text would push the text along.)
-                        pic.image()?.let { ConvImage(it.data, it.png, it.width, it.height, pic.w, pic.h, pic.x, pic.y, it.text || pic.drawing || PdfLayout.placeKey(pic) in decorations) }
+                        // (Laid out only to be measured, a picture is a placeholder of its size: its bytes go unread.)
+                        pic.image()?.let { img ->
+                            val data = if (mark) PLACEHOLDER else img.data ?: return@let null
+                            ConvImage(data, mark || img.png, img.width, img.height, pic.w, pic.h, pic.x, pic.y, img.text || pic.drawing || PdfLayout.placeKey(pic) in decorations)
+                        }
                     }
-                    var page = PdfLayout.page(c, pictures, shared[sizes[i]], repeated, i + 1)
+                    return PdfLayout.page(c, pictures, shared[sizes[i]], repeated, i + 1)
+                }
+                for ((i, p) in pages.withIndex()) {
+                    var page = if (mark) measured.getOrPut(i) { read(i, p) } else read(i, p)
                     // A page that runs over however tight is set at fixed places in a Word file, as tight as it goes in Hangul's.
                     // A slide (a page much wider than tall) is a designed page: in a Word file its blocks stay where they are.
                     val slide = page.width > page.height * 1.2

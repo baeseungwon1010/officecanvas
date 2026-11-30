@@ -147,6 +147,6 @@ internal object PdfArt {
     private fun render(shapes: List<PdfShape>, x0: Double, y0: Double, w: Double, h: Double): PdfImages.Image? = try {
         val scale = min(MAX_SCALE, sqrt(MAX_PIXELS / (w * h))).coerceAtLeast(0.5)
         val pw = (w * scale).toInt().coerceAtLeast(1); val ph = (h * scale).toInt().coerceAtLeast(1)
-        rasterize(shapes, pw, ph, scale, x0, y0)?.let { px -> PdfImages.Image(PdfImages.png(px.rgba(), pw, ph, true), true, pw, ph) }
+        rasterize(shapes, pw, ph, scale, x0, y0)?.let { px -> PdfImages.Image({ PdfImages.png(px.rgba(), pw, ph, true) }, true, pw, ph) }
     } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
 }

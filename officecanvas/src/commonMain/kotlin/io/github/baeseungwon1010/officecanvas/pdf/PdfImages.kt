@@ -23,7 +23,16 @@ internal object PdfImages {
 
     /** [data] is a PNG or JPEG file of [width] x [height] pixels. */
     /** A picture's file; [text] when it is text set as a picture (one color, the glyphs in a finer mask). */
-    class Image(val data: ByteArray, val png: Boolean, val width: Int, val height: Int, val text: Boolean = false)
+    /**
+     * A picture as a file's bytes: JPEG, or PNG compressed only when [data] is first asked for (the
+     * passes that lay a converted document out only to measure it never need the bytes).
+     */
+    class Image(make: () -> ByteArray, val png: Boolean, val width: Int, val height: Int, val text: Boolean = false) {
+        constructor(data: ByteArray, png: Boolean, width: Int, height: Int, text: Boolean = false) : this({ data }, png, width, height, text)
+
+        /** The bytes, or null when making them failed (out of memory): the picture is then left out. */
+        val data: ByteArray? by lazy { try { make() } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null } }
+    }
 
     const val MAX_PIXELS = 16_000_000L
     const val MAX_JPEG_PIXELS = 200_000_000L
@@ -68,7 +77,7 @@ internal object PdfImages {
                     val c = px.argb[i]
                     rgba[i * 4] = (c shr 16).toByte(); rgba[i * 4 + 1] = (c shr 8).toByte(); rgba[i * 4 + 2] = c.toByte(); rgba[i * 4 + 3] = alpha[i]
                 }
-                Image(png(rgba, bw, bh, true), true, bw, bh)
+                Image({ png(rgba, bw, bh, true) }, true, bw, bh)
             }
         }
     } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
@@ -173,7 +182,7 @@ internal object PdfImages {
                 rgba[o] = (fill shr 16).toByte(); rgba[o + 1] = (fill shr 8).toByte(); rgba[o + 2] = fill.toByte()
                 rgba[o + 3] = if (bit == paintOn) -1 else 0
             }
-            return Image(png(rgba, w, h, true), true, w, h)
+            return Image({ png(rgba, w, h, true) }, true, w, h)
         }
         val cs = doc.resolve(d["ColorSpace"])
         val model = ColorModel.of(doc, cs) ?: ColorModel.Device(1)
@@ -213,7 +222,7 @@ internal object PdfImages {
             if (alpha != null) out[o + 3] = alpha[y * ow + x]
         }
         if (alpha != null && isShadow(out, alpha)) return null
-        return Image(png(out, ow, oh, alpha != null), true, ow, oh, text = finer && colors.all { it == colors[0] })
+        return Image({ png(out, ow, oh, alpha != null) }, true, ow, oh, text = finer && colors.all { it == colors[0] })
     }
 
     /**

@@ -212,7 +212,7 @@ Every check compares against LibreOffice, a reference rather than ground truth: 
 | PDF → `.docx` | 241 real PDFs of every kind, 4,026 pages | page count equal in 227, within 10 % in 234, difference score 4.05 |
 | PDF → `.docx` | 105 PDFs never used while tuning, 1,464 pages | page count equal in 93, difference score 3.0 |
 
-For PDF conversion the converted file is laid out again by LibreOffice and compared with the PDF's own pages. The text read matches PyMuPDF's in 99.5 % of characters, and all 241 PDFs convert, in 420 seconds together on a desktop JVM. Most of what's left is Hangul in fonts the reference lacks, math set in glyphs with no characters behind them, gradients, and 3-D perspective in slides.
+For PDF conversion the converted file is laid out again by LibreOffice and compared with the PDF's own pages. The text read matches PyMuPDF's in 99.5 % of characters, and all 241 PDFs convert, in 230 seconds together on a desktop JVM. Most of what's left is Hangul in fonts the reference lacks, math set in glyphs with no characters behind them, gradients, and 3-D perspective in slides.
 
 None of these documents are in the repository, for copyright and privacy reasons. `tools/compare.sh` runs the same comparison on any document; see [docs/TESTING.md](docs/TESTING.md).
 
