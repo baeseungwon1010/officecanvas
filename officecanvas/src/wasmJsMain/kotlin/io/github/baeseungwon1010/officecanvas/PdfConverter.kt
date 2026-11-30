@@ -11,8 +11,7 @@ class OfficeCanvasException(message: String, cause: Throwable? = null) : Excepti
 
 /**
  * Turns a PDF into an editable document in the browser, as PdfConverter does on Android: its text,
- * paragraphs, tables and pictures, page by page. (Here vector drawings, CMYK or masked JPEGs, and
- * the layout check that keeps each PDF page to one page are left out for now.)
+ * paragraphs, tables and pictures, page by page, each kept to one page.
  */
 object PdfConverter {
 

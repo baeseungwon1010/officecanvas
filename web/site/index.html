@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Nothing leaves the page: no requests anywhere but this site's own files. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-<title>officecanvas — PDF 변환</title>
+<title>officecanvas — 문서 변환</title>
 <style>
   :root {
     --bg: #f6f7fb; --card: #fff; --text: #1d2233; --muted: #6b7185; --line: #e3e6ef;
@@ -49,7 +49,7 @@
 </head>
 <body>
 <main>
-  <h1>officecanvas <span data-t="title">PDF 변환</span></h1>
+  <h1>officecanvas <span data-t="title">문서 변환</span></h1>
   <section class="card">
     <div class="row">
       <span class="label" data-t="format">결과 형식</span>
@@ -60,8 +60,8 @@
       </div>
     </div>
     <label id="drop">
-      <input type="file" id="file" accept="application/pdf,.pdf" multiple>
-      <span data-t="drop">PDF를 끌어다 놓거나 <strong>파일 고르기</strong></span>
+      <input type="file" id="file" accept=".pdf,.docx,.hwpx,.hwp,application/pdf" multiple>
+      <span data-t="drop">PDF·Word·한글 파일을 끌어다 놓거나 <strong>파일 고르기</strong></span>
     </label>
     <ul id="out"></ul>
     <noscript>JavaScript가 필요합니다 / JavaScript is needed.</noscript>
@@ -72,15 +72,15 @@
 <script type="module">
 const ko = (navigator.language || 'ko').toLowerCase().startsWith('ko');
 const T = ko ? {
-  converting: '변환 중…', failed: '변환하지 못했습니다', save: '받기', seconds: '초', notPdf: 'PDF 파일만 변환합니다',
+  converting: '변환 중…', failed: '변환하지 못했습니다', save: '받기', seconds: '초', notPdf: 'PDF, Word, 한글 파일만 변환합니다',
   old: '이 브라우저는 지원하지 않습니다. Chrome·Edge 119, Firefox 120, Safari 18.2 이후 버전에서 열어 주세요.',
 } : {
-  title: 'PDF converter', format: 'Convert to', drop: 'Drop PDFs here or <strong>choose files</strong>', private: 'Files never leave this browser',
-  converting: 'Converting…', failed: 'Could not convert', save: 'Save', seconds: 's', notPdf: 'Only PDF files are converted',
+  title: 'Document converter', format: 'Convert to', drop: 'Drop PDF, Word or Hangul files here or <strong>choose files</strong>', private: 'Files never leave this browser',
+  converting: 'Converting…', failed: 'Could not convert', save: 'Save', seconds: 's', notPdf: 'Only PDF, Word and Hangul files are converted',
   old: 'This browser is too old. Open the page in Chrome or Edge 119+, Firefox 120+ or Safari 18.2+.',
 };
 if (!ko) {
-  document.documentElement.lang = 'en'; document.title = 'officecanvas — PDF converter';
+  document.documentElement.lang = 'en'; document.title = 'officecanvas — document converter';
   for (const el of document.querySelectorAll('[data-t]')) if (T[el.dataset.t]) el.innerHTML = T[el.dataset.t];
 }
 const TYPES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', hwpx: 'application/hwp+zip', hwp: 'application/x-hwp' };
@@ -118,10 +118,10 @@ if (worker) worker.onmessage = (e) => {
   meta.textContent = `${size(doc.length)} · ${(ms / 1000).toFixed(1)}${T.seconds}`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([doc], { type: TYPES[row.format] }));
-  a.download = row.name.replace(/\.pdf$/i, '') + '.' + row.format; a.textContent = T.save;
+  a.download = row.name.replace(/\.(pdf|docx|hwpx|hwp)$/i, '') + '.' + row.format; a.textContent = T.save;
   li.querySelector('.act').append(a);
 };
-const take = (files) => { for (const f of files) { if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') add(f); } };
+const take = (files) => { for (const f of files) { if (/\.(pdf|docx|hwpx|hwp)$/i.test(f.name) || f.type === 'application/pdf') add(f); } };
 document.getElementById('file').onchange = (e) => { take(e.target.files); e.target.value = ''; };
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
