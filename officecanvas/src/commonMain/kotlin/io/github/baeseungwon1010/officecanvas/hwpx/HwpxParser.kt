@@ -13,7 +13,9 @@ import io.github.baeseungwon1010.officecanvas.base.ZipArchive
  * Reads a .hwpx into an [HwpxDoc] already split into pages.
  *
  * See [HwpxDoc]'s doc comment for why this can lean on Hangul's own saved layout
- * (<hp:lineseg>) instead of computing line breaks and page breaks itself.
+ * (<hp:lineseg>) instead of computing line breaks and page breaks itself. Paragraphs
+ * saved without it are laid out here ([layParagraph]): a section with any such
+ * paragraph at its top level is laid out whole, paged where the body is full.
  */
 internal object HwpxParser {
 
@@ -34,7 +36,10 @@ internal object HwpxParser {
         val borderFills: Map<String, BorderFill> = emptyMap(),
         val headings: Map<String, ParaHeading> = emptyMap(),
         val numberings: List<NumberingDef> = emptyList(),
-        val bullets: List<BulletDef> = emptyList()
+        val bullets: List<BulletDef> = emptyList(),
+        /** For paragraphs saved without their lines: how each paragraph shape sets them. */
+        val paraShapes: Map<String, TextFlow.ParaShape> = emptyMap(),
+        val tabStops: Map<String, List<TextFlow.TabStop>> = emptyMap()
     ) {
         fun styleOf(charPrIdRef: String?): CharStyle = charStyles[charPrIdRef] ?: CharStyle()
     }
@@ -126,10 +131,46 @@ internal object HwpxParser {
         val pg = PageDecor.Geometry(geometry.widthHu, geometry.heightHu, geometry.bodyXHu, geometry.bodyYHu,
             geometry.rightHu, geometry.bottomMarginHu, geometry.headerHu, geometry.footerHu)
 
-        val flow = PageFlow(geometry.heightHu - geometry.bodyYHu - geometry.bottomHu)
+        val bodyHeight = geometry.heightHu - geometry.bodyYHu - geometry.bottomHu
+        val flow = PageFlow(bodyHeight)
         val decor = DecorTimeline()
+        // Header, footer and page number controls apply from the page their
+        // paragraph starts on; hiding applies to that page only.
+        // Within one paragraph the first header (footer) for the same pages counts.
+        fun controls(p: DomElement, startPage: Int) {
+            val seen = HashSet<Pair<String, String>>()
+            for (ctrl in p.all(HP, "run").flatMap { it.all(HP, "ctrl") }.flatMap { it.children() }) {
+                if (ctrl.localName in setOf("header", "footer") && !seen.add(ctrl.localName.orEmpty() to ctrl.getAttribute("applyPageType"))) continue
+                decorControl(ctrl, header)?.let { decor.change(startPage, it) }
+                when (ctrl.localName) {
+                    "pageHiding" -> decor.hide(startPage, PageHiding(
+                        ctrl.getAttribute("hideHeader") == "1", ctrl.getAttribute("hideFooter") == "1", ctrl.getAttribute("hidePageNum") == "1"))
+                    "newNum" -> if (ctrl.getAttribute("numType").let { it.isBlank() || it == "PAGE" })
+                        ctrl.getAttribute("num").toIntOrNull()?.let { decor.restart(startPage, it) }
+                }
+            }
+        }
+        // A section some other writer saved without its lines (Hangul always saves
+        // them) is laid out here: paragraphs one below another, pages broken where
+        // the body is full or a paragraph asks.
+        val laidHere = paragraphs.any { !hasLines(it) }
+        var y = 0L
         for (p in paragraphs) {
             if (flow.full) break
+            if (laidHere) {
+                if (p.getAttribute("pageBreak") == "1") { flow.breakPage(); y = 0 }
+                val laid = layParagraph(p, header, 0, st.bodyWidthHu)
+                val (anchorY, next) = st.text.place(flow, laid.flow, y, bodyHeight)
+                val page = st.text.anchorPage
+                val first = laid.flow.lines.firstOrNull()
+                for (f in laid.floats) {
+                    val el = place(f, 0, anchorY, !laid.flow.empty, first?.extentHu ?: 0L)
+                    flow.add(el, floating = true, takesLines = el in st.takingLines)
+                }
+                controls(p, page)
+                y = next
+                continue
+            }
             // pageBreak="1": the paragraph starts a page even when its first line
             // sits as high as the previous page's last paragraph did.
             val forcedBreak = p.getAttribute("pageBreak") == "1"
@@ -147,20 +188,7 @@ internal object HwpxParser {
                     movesWithText = el in st.fromParagraph)
                 if (k == 0 && !noLine) startPage = flow.page
             }
-            // Header, footer and page number controls apply from the page their
-            // paragraph starts on; hiding applies to that page only.
-            // Within one paragraph the first header (footer) for the same pages counts.
-            val seen = HashSet<Pair<String, String>>()
-            for (ctrl in p.all(HP, "run").flatMap { it.all(HP, "ctrl") }.flatMap { it.children() }) {
-                if (ctrl.localName in setOf("header", "footer") && !seen.add(ctrl.localName.orEmpty() to ctrl.getAttribute("applyPageType"))) continue
-                decorControl(ctrl, header)?.let { decor.change(startPage, it) }
-                when (ctrl.localName) {
-                    "pageHiding" -> decor.hide(startPage, PageHiding(
-                        ctrl.getAttribute("hideHeader") == "1", ctrl.getAttribute("hideFooter") == "1", ctrl.getAttribute("hidePageNum") == "1"))
-                    "newNum" -> if (ctrl.getAttribute("numType").let { it.isBlank() || it == "PAGE" })
-                        ctrl.getAttribute("num").toIntOrNull()?.let { decor.restart(startPage, it) }
-                }
-            }
+            controls(p, startPage)
         }
         // Page numbers run on through the sections.
         val st = st
@@ -176,7 +204,7 @@ internal object HwpxParser {
     private fun decorControl(ctrl: DomElement, header: Header): ((PageDecor) -> PageDecor)? = when (ctrl.localName) {
         "header", "footer" -> ctrl.child(HP, "subList")?.let { list ->
             val area = DecorArea(
-                list.all(HP, "p").withIndex().flatMap { (k, p) -> parseParagraphFlow(p, header, 1, firstInList = k == 0) },
+                paragraphList(list.all(HP, "p"), header, 1, st.bodyWidthHu),
                 when (list.getAttribute("vertAlign")) { "CENTER" -> 1; "BOTTOM" -> 2; else -> 0 }
             )
             val pages = when (ctrl.getAttribute("applyPageType")) { "EVEN" -> 1; "ODD" -> 2; else -> 0 }
@@ -230,6 +258,8 @@ internal object HwpxParser {
         var pageNumber = 0
         /** The numbering outline paragraphs use (the section's outlineShapeIDRef). */
         var outlineNumbering = 0
+        /** Lays out paragraphs saved without their lines. */
+        val text = TextFlow()
     }
 
     private val state = PerThread { State() }
@@ -347,7 +377,8 @@ internal object HwpxParser {
         val drawText = el.child(HP, "drawText")
         val margin = drawText?.child(HP, "textMargin")
         val list = drawText?.child(HP, "subList")
-        val content = list?.all(HP, "p").orEmpty().withIndex().flatMap { (k, p) -> parseParagraphFlow(p, header, depth + 1, firstInList = k == 0) }
+        val inner = (w - (margin?.long("left") ?: 0L) - (margin?.long("right") ?: 0L)).coerceAtLeast(500)
+        val content = paragraphList(list?.all(HP, "p").orEmpty(), header, depth + 1, inner)
             .map { it.at(it.xHu + (margin?.long("left") ?: 0L), it.yHu + (margin?.long("top") ?: 0L)) }
         val axisAligned = kind != DrawingKind.RECTANGLE || rel.all { (x, y) -> (x == 0L || x == w) && (y == 0L || y == h) }
         return listOf(HwpxElement.Drawing(
@@ -367,6 +398,109 @@ internal object HwpxParser {
         m[3] * n[0] + m[4] * n[3], m[3] * n[1] + m[4] * n[4], m[3] * n[2] + m[4] * n[5] + m[5]
     )
 
+
+    /** Whether Hangul saved [p]'s lines (<hp:linesegarray>); other writers may leave them out. */
+    private fun hasLines(p: DomElement) = p.child(HP, "linesegarray")?.child(HP, "lineseg") != null
+
+    /** A paragraph laid out here ([TextFlow]) and its floating objects, still to be placed from its first line. */
+    private class LaidParagraph(val flow: TextFlow.Laid, val floats: List<HwpxElement>)
+
+    /**
+     * Lays out [p], saved without its lines, in a column [width] wide from its own
+     * top: its text broken into lines measured as drawn, set at its paragraph
+     * shape's indents and spacing, objects set like characters in the lines.
+     */
+    private fun layParagraph(p: DomElement, header: Header, depth: Int, width: Long): LaidParagraph {
+        val st = st
+        val id = p.getAttribute("paraPrIDRef")
+        val head = st.heads.next(header.headings[id], st.outlineNumbering)
+        val shape = header.paraShapes[id] ?: TextFlow.ParaShape(align = header.paraAligns[id] ?: ParaAlign.LEFT)
+        val stops = header.tabStops[id].orEmpty()
+        val text = st.text
+        val atoms = ArrayList<TextFlow.Atom>()
+        val floats = ArrayList<HwpxElement>()
+        // Objects placed from the paragraph that text goes above and below take
+        // their room at its top, one below another, and push its lines down.
+        val blocks = ArrayList<HwpxElement>()
+        var blocksEnd = shape.prev
+        var base: CharStyle? = null
+        for (run in p.all(HP, "run")) {
+            val style = header.styleOf(run.getAttribute("charPrIDRef").ifBlank { null })
+            if (base == null) base = style
+            fun obj(o: HwpxElement?) {
+                o ?: return
+                val f = st.floatingOf[o]
+                when {
+                    f == null -> atoms += text.inline(o, style)
+                    f.takesLines && f.vertRel != "PAPER" && f.vertRel != "PAGE" -> {
+                        val x = when (f.horzRel) { "PAPER" -> f.horzOffset - st.bodyXHu; "PAGE" -> f.horzOffset; else -> f.horzOffset }
+                        blocks += o.at(x, blocksEnd + f.vertOffset.coerceAtLeast(0))
+                        blocksEnd += f.vertOffset.coerceAtLeast(0) + o.extentHu
+                    }
+                    else -> floats += o
+                }
+            }
+            for (child in run.children()) when (child.localName) {
+                "t" -> for (node in child.childNodes.let { l -> (0 until l.length).map { l.item(it) } }) {
+                    if (node.nodeType == Node.TEXT_NODE || node.nodeType == Node.CDATA_SECTION_NODE) {
+                        text.addText((node.nodeValue ?: "").replace('\n', ' ').replace('\r', ' '), style, shape.breakNonLatin, atoms)
+                        continue
+                    }
+                    when (node.localName) {
+                        "tab" -> atoms += text.tab(style, stops, DEFAULT_TAB_HU)
+                        "nbSpace", "fwSpace" -> text.addText(" ", style, shape.breakNonLatin, atoms)
+                        "hyphen" -> text.addText("-", style, shape.breakNonLatin, atoms)
+                        "lineBreak" -> atoms += text.lineBreak(style)
+                    }
+                }
+                "tbl" -> obj(parseTable(child, header, depth + 1)?.positionedBy(child))
+                "pic" -> obj(parsePicture(child)?.positionedBy(child))
+                in SHAPES -> obj(parseDrawing(child, header, depth + 1)?.positionedBy(child))
+                "equation" -> obj(parseEquation(child)?.positionedBy(child))
+                "ctrl" -> if (child.children().any { it.localName == "autoNum" && it.getAttribute("numType") == "PAGE" })
+                    atoms += TextFlow.Atom(listOf(Span(PAGE_NUMBER_MARK.toString(), style)), text.measure("00", style), 0f, (style.sizePt * 100).toLong())
+            }
+        }
+        val laid = text.lay(atoms, shape, width, base ?: CharStyle())
+        // The number or bullet goes in front of the first line of text.
+        var lines = if (head == null) laid.lines else {
+            val k = laid.lines.indexOfFirst { it is HwpxElement.TextRun }
+            if (k < 0) laid.lines else laid.lines.toMutableList().also { it[k] = (it[k] as HwpxElement.TextRun).withHead(head.first, head.second) }
+        }
+        val down = blocksEnd - shape.prev
+        if (blocks.isNotEmpty()) lines = blocks + lines.map { it.at(it.xHu, it.yHu + down) }
+        return LaidParagraph(TextFlow.Laid(lines, laid.height + down, laid.bottom + down, laid.empty && blocks.isEmpty(), laid.lead), floats)
+    }
+
+    /** [laid]'s lines from [top], and its floating objects placed from its first line. */
+    private fun LaidParagraph.at(top: Long, firstInList: Boolean): List<HwpxElement> {
+        val first = flow.lines.firstOrNull()
+        val lineY = top + (first?.yHu ?: flow.lead)
+        return flow.lines.map { it.at(it.xHu, it.yHu + top) } +
+            floats.map { place(it, 0, lineY, firstInList && !flow.empty, first?.extentHu ?: 0L) }
+    }
+
+    /**
+     * A list of paragraphs (a header's, footer's or text box's) in a column [width]
+     * wide: those Hangul saved lines for where it put them, the rest laid out here
+     * one below another.
+     */
+    private fun paragraphList(ps: List<DomElement>, header: Header, depth: Int, width: Long): List<HwpxElement> {
+        val out = ArrayList<HwpxElement>()
+        var cursor = 0L
+        for ((k, p) in ps.withIndex()) {
+            if (hasLines(p)) {
+                val els = parseParagraphFlow(p, header, depth, firstInList = k == 0)
+                out += els
+                els.maxOfOrNull { it.yHu + it.extentHu }?.let { cursor = maxOf(cursor, it) }
+            } else {
+                val laid = layParagraph(p, header, depth, width)
+                out += laid.at(cursor, k == 0)
+                cursor += laid.flow.height
+            }
+        }
+        return out
+    }
 
     /** [firstInList]: [p] starts a header, footer or text box (its top is the list's top). */
     private fun parseParagraphFlow(p: DomElement, header: Header, depth: Int, firstInList: Boolean = false): List<HwpxElement> {
@@ -562,7 +696,13 @@ internal object HwpxParser {
             val margin = (own ?: tbl.child(HP, "inMargin") ?: tc.child(HP, "cellMargin"))
                 ?.takeIf { m -> listOf("left", "right", "top", "bottom").all { m.long(it) in 0..Int.MAX_VALUE } }
             var cursor = 0L
+            val cellWidth = tc.child(HP, "cellSz")?.long("width")?.minus((margin?.long("left") ?: 0L) + (margin?.long("right") ?: 0L))?.coerceAtLeast(500) ?: st.bodyWidthHu
             val cellRuns = subList?.all(HP, "p").orEmpty().flatMap { cellP ->
+                // A paragraph saved without its lines is laid out here, below the one before.
+                if (!hasLines(cellP)) {
+                    val laid = layParagraph(cellP, header, depth, cellWidth)
+                    return@flatMap laid.at(cursor, false).also { cursor += laid.flow.height }
+                }
                 val segs = cellP.child(HP, "linesegarray")?.all(HP, "lineseg").orEmpty()
                 val firstY = segs.firstOrNull()?.long("vertpos")
                 val shift = if (firstY != null && firstY < cursor) cursor - firstY else 0L
@@ -734,7 +874,51 @@ internal object HwpxParser {
             val kind = when (h.getAttribute("type")) { "OUTLINE" -> 1; "NUMBER" -> 2; "BULLET" -> 3; else -> return@mapNotNull null }
             pp.getAttribute("id") to ParaHeading(kind, h.getAttribute("idRef").toIntOrNull() ?: 0, h.getAttribute("level").toIntOrNull()?.coerceIn(0, 9) ?: 0)
         }.toMap()
-        return Header(styles, aligns, borderFills, headings, numberings, bullets)
+        // Tab stops; Hangul saves their positions for itself in a <hp:case> and doubled
+        // in the <hp:default> older readers take.
+        val tabs = refList?.first(HH, "tabProperties")?.all(HH, "tabPr").orEmpty().associate { tp ->
+            val (items, scale) = hwpUnits(tp, "tabItem")
+            tp.getAttribute("id") to items.mapNotNull { t ->
+                val pos = t.longOrNull("pos")?.div(scale)?.takeIf { it in 1..1_000_000 } ?: return@mapNotNull null
+                TextFlow.TabStop(pos, when (t.getAttribute("type")) { "RIGHT" -> ParaAlign.RIGHT; "CENTER" -> ParaAlign.CENTER; else -> ParaAlign.LEFT })
+            }
+        }
+        val shapes = HashMap<String, TextFlow.ParaShape>()
+        val stops = HashMap<String, List<TextFlow.TabStop>>()
+        for (pp in refList?.first(HH, "paraProperties")?.all(HH, "paraPr").orEmpty()) {
+            val id = pp.getAttribute("id")
+            val (margins, scale) = hwpUnits(pp, "margin")
+            val m = margins.firstOrNull()
+            fun margin(name: String) = ((m?.child(HC, name)?.longOrNull("value") ?: 0L) / scale).coerceIn(-100_000, 100_000)
+            val ls = hwpUnits(pp, "lineSpacing").first.firstOrNull()
+            val value = (ls?.longOrNull("value") ?: 160L).coerceIn(0, 100_000)
+            shapes[id] = TextFlow.ParaShape(
+                align = aligns[id] ?: ParaAlign.LEFT,
+                indent = margin("intent"), left = margin("left"), right = margin("right"),
+                prev = margin("prev").coerceAtLeast(0), next = margin("next").coerceAtLeast(0),
+                spacing = when (ls?.getAttribute("type")) {
+                    "FIXED" -> TextFlow.LineSpacing.Exactly(value / scale)
+                    "BETWEEN_LINES" -> TextFlow.LineSpacing.Between(value / scale)
+                    "AT_LEAST" -> TextFlow.LineSpacing.AtLeast(value / scale)
+                    else -> TextFlow.LineSpacing.Percent(value.coerceIn(10, 1000))
+                },
+                breakNonLatin = pp.child(HH, "breakSetting")?.getAttribute("breakNonLatinWord") != "KEEP_WORD"
+            )
+            tabs[pp.getAttribute("tabPrIDRef")]?.takeIf { it.isNotEmpty() }?.let { stops[id] = it }
+        }
+        return Header(styles, aligns, borderFills, headings, numberings, bullets, shapes, stops)
+    }
+
+    /**
+     * [owner]'s <hh:[name]> elements and the factor their lengths are scaled by: as
+     * direct children (1), in the <hp:case> Hangul reads (1), or else in the
+     * <hp:default> for older readers (2: lengths saved doubled).
+     */
+    private fun hwpUnits(owner: DomElement, name: String): Pair<List<DomElement>, Long> {
+        owner.all(HH, name).takeIf { it.isNotEmpty() }?.let { return it to 1L }
+        val switch = owner.child(HP, "switch") ?: return emptyList<DomElement>() to 1L
+        switch.all(HP, "case").firstOrNull { it.all(HH, name).isNotEmpty() }?.let { return it.all(HH, name) to 1L }
+        return switch.child(HP, "default")?.all(HH, name).orEmpty() to 2L
     }
 
     // ---- zip / xml helpers -------------------------------------------------

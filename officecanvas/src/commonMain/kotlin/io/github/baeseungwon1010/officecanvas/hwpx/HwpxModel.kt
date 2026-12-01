@@ -12,11 +12,9 @@ import io.github.baeseungwon1010.officecanvas.base.nextSerial
  * confirmed against a real 3-page document, where the paragraph the layout engine
  * places at the top of PDF page 3 is exactly the paragraph whose first lineseg
  * resets to vertpos 0. So instead of a layout engine (line breaking, page breaks),
- * this parser mostly reads positions Hangul already computed. The trade is that a
- * hand-built .hwpx with no linesegarray (some non-Hangul writers might omit it)
- * would parse as one page with everything piled at y=0; that has not come up in
- * any real sample and there is no cheap way to detect it, so it is left as a known
- * gap rather than guessed around.
+ * this parser mostly reads positions Hangul already computed. Paragraphs some other
+ * writer saved without lines (no linesegarray; this library's converter is one) are
+ * laid out by [TextFlow] instead, as Hangul does when it opens such a file.
  *
  * All geometry is in HWPUNIT: 7200 per inch (confirmed: an A4 section's stored
  * width, 59528, divided by 8.2677in comes out to 7200.0).

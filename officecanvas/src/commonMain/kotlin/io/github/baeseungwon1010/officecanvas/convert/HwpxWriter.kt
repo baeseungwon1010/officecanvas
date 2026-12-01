@@ -16,7 +16,8 @@ import kotlin.math.roundToLong
  * paragraphs with character and paragraph properties collected into the header,
  * tables, pictures in BinData (written as their page is), the header and footer
  * with a page number, and one section per page size. Line layout isn't saved (no
- * <hp:linesegarray>): Hangul lays the text out when it opens the file.
+ * <hp:linesegarray>): Hangul lays the text out when it opens the file, and so does
+ * this library's reader.
  */
 internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : PageSink {
 
