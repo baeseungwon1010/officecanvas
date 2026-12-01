@@ -188,7 +188,7 @@ internal class TextFlow {
             } else if (spans.isNotEmpty()) {
                 lines += HwpxElement.TextRun(
                     xHu = x, yHu = y, widthHu = avail, heightHu = lineHeight, spans = spans,
-                    baselineHu = baseline, align = shape.align, lastLine = last || forced
+                    baselineHu = baseline, align = shape.align, lastLine = last || forced, lineBreak = forced && !last
                 )
             }
             bottom = y + lineHeight

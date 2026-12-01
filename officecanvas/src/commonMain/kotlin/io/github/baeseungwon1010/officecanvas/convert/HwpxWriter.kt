@@ -140,7 +140,7 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
                 val parts = r.text.split('\t')
                 for ((i, part) in parts.withIndex()) {
                     if (i > 0) into.append("<hp:tab width=\"4000\" leader=\"0\" type=\"1\"/>")
-                    into.append(DocxWriter.esc(part))
+                    into.append(DocxWriter.esc(part).replace("\n", "<hp:lineBreak/>"))
                 }
                 into.append("</hp:t>")
             }

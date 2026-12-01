@@ -519,6 +519,8 @@ internal object HwpxParser {
         // lineseg slice can look up which run (and therefore which style) covers it.
         val runBoundaries = mutableListOf<Pair<Int, CharStyle>>()
         val tabWidths = HashMap<Int, Long>()
+        // Where the text broke a line (a line break, kept as a space).
+        val breaks = HashSet<Int>()
 
         for (run in p.all(HP, "run")) {
             val charPrId = run.getAttribute("charPrIDRef").ifBlank { null }
@@ -537,7 +539,7 @@ internal object HwpxParser {
                                 "tab" -> { tabWidths[text.length] = (node as DomElement).long("width"); text.append('\t') }
                                 "nbSpace", "fwSpace" -> text.append(' ')
                                 "hyphen" -> text.append('-')
-                                "lineBreak" -> text.append(' ')
+                                "lineBreak" -> { breaks += text.length; text.append(' ') }
                             }
                         }
                     }
@@ -594,7 +596,8 @@ internal object HwpxParser {
                 runStart = offset + 1
             }
             if (runStart < end) {
-                textRunFrom(text, runStart, end, runBoundaries, seg, align, last, tabWidths, inLine)?.let { emit(withHead(it)) }
+                textRunFrom(text, runStart, end, runBoundaries, seg, align, last, tabWidths, inLine)
+                    ?.let { if (!last && (start until end).any { it in breaks }) it.copy(lineBreak = true) else it }?.let { emit(withHead(it)) }
             }
         }
         return out

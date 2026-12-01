@@ -124,6 +124,25 @@ class DocConversionTest {
     }
 
     @Test
+    fun `a line the text broke stays in its paragraph, broken there`() {
+        val para = ConvParagraph(listOf(ConvRun("1. Opening\nthen the rest of it", "Arial", 11.0)))
+        val out = ByteBuilder()
+        DocxWriter(out, "Arial").apply { page(ConvPage(595.0, 842.0, 72.0, 72.0, 72.0, 72.0, listOf(para, ConvParagraph(listOf(ConvRun("Next", "Arial", 11.0)))))); finish() }
+        val src = File.createTempFile("break", ".docx").apply { deleteOnExit(); writeBytes(out.toByteArray()) }
+        fun xml(f: File, entry: String) = ZipFile(f).use { z -> z.getInputStream(z.getEntry(entry)).readBytes().decodeToString() }
+        assertTrue(xml(src, "word/document.xml").let { "Opening</w:t><w:br/><w:t xml:space=\"preserve\">then" in it })
+        val hwpx = convert(src, ConvertFormat.HWPX)
+        assertTrue(Regex("<hp:t>1. Opening<hp:lineBreak/>then the rest of it</hp:t>").containsMatchIn(xml(hwpx, "Contents/section0.xml")))
+        // Read back (laid out, as these save no lines) and written as Word again: one paragraph, broken in two lines.
+        for (format in listOf(ConvertFormat.HWPX, ConvertFormat.HWP)) {
+            val docx = convert(convert(src, format), ConvertFormat.DOCX)
+            val paras = Regex("<w:p>.*?</w:p>").findAll(xml(docx, "word/document.xml")).map { it.value }.filter { "Opening" in it || "Next" in it }.toList()
+            assertEquals(format.name, 2, paras.size)
+            assertTrue(format.name, "<w:br/>" in paras[0] && "then the rest of it" in paras[0])
+        }
+    }
+
+    @Test
     fun `a PDF goes through the PDF converter, and anything else is refused`() {
         val pdf = sample("pdf_samples/sample.pdf")
         assertEquals(3, DocumentConverter.convert(pdf, File.createTempFile("pdf", ".docx").apply { deleteOnExit() }, ConvertFormat.DOCX))

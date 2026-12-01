@@ -128,7 +128,9 @@ internal sealed class HwpxElement {
         /** The paragraph's last line, which JUSTIFY leaves unstretched. */
         val lastLine: Boolean = true,
         /** Spaces the line ended in were dropped (they take no room): the text goes on after a space. */
-        val spaceAfter: Boolean = false
+        val spaceAfter: Boolean = false,
+        /** The text broke the line (a line break, not the paragraph's end): the paragraph goes on, on a new line. */
+        val lineBreak: Boolean = false
     ) : HwpxElement() {
         val text: String get() = spans.joinToString("") { it.text }
         val sizePt: Float get() = spans.maxOfOrNull { it.style.sizePt } ?: 10f

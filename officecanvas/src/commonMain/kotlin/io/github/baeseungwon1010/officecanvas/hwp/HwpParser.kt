@@ -715,6 +715,8 @@ internal object HwpParser {
             val text = StringBuilder(units)
             val inlineAt = HashMap<Int, HwpxElement>()
             val tabWidths = HashMap<Int, Long>()
+            // Where the text broke a line (a line break, not the paragraph's end).
+            val breaks = HashSet<Int>()
             val controls = para.all(CTRL_HEADER).iterator()
             var i = 0
             while (i < units) {
@@ -722,6 +724,7 @@ internal object HwpParser {
                 when {
                     c >= 32 -> { text.append(chars[i]); i++ }
                     c in CHAR_CONTROLS -> {
+                        if (c == 10) breaks += text.length
                         text.append(when (c) { 24 -> '-'; 30, 31 -> ' '; else -> FILLER })
                         i++
                     }
@@ -772,7 +775,8 @@ internal object HwpParser {
                     emit(place(obj, line, firstInList && k == 0 && hasText))
                     runStart = pos + 1
                 }
-                textRun(text, runStart, end, runs, line, align, last, tabWidths, inLine)?.let { emit(withHead(it)) }
+                textRun(text, runStart, end, runs, line, align, last, tabWidths, inLine)
+                    ?.let { if (!last && (start until end).any { it in breaks }) it.copy(lineBreak = true) else it }?.let { emit(withHead(it)) }
             }
             return out
         }

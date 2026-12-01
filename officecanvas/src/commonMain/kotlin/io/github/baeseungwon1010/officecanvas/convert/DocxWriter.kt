@@ -245,7 +245,10 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
         val parts = r.text.split('\t')
         for ((i, part) in parts.withIndex()) {
             if (i > 0) body.append("<w:tab/>")
-            if (part.isNotEmpty()) body.append("<w:t xml:space=\"preserve\">").append(esc(part)).append("</w:t>")
+            for ((j, piece) in part.split('\n').withIndex()) {
+                if (j > 0) body.append("<w:br/>")
+                if (piece.isNotEmpty()) body.append("<w:t xml:space=\"preserve\">").append(esc(piece)).append("</w:t>")
+            }
         }
         body.append("</w:r>")
     }

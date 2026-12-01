@@ -396,7 +396,7 @@ internal object DocConversion {
                         val prev = lines.lastOrNull()
                         if (prev != null && e.yHu < prev.yHu) flush(true)
                         lines += e
-                        if (e.lastLine) flush(true)
+                        if (e.lastLine && !e.lineBreak) flush(true)
                     }
                     is HwpxElement.Table -> {
                         flush(true)
@@ -433,7 +433,7 @@ internal object DocConversion {
                     }
                 }
             }
-            flush(lines.lastOrNull()?.lastLine ?: true)
+            flush(lines.lastOrNull()?.let { it.lastLine && !it.lineBreak } ?: true)
             return out
         }
 
@@ -475,8 +475,10 @@ internal object DocConversion {
                     } else if (s.text.isNotEmpty()) x += spanWidthHu(s)
                     run(s)?.let { add(it) }
                 }
+                // A line the text broke goes on in the same paragraph, on a new line;
                 // (Hangul's lines drop the spaces they end in.)
-                if (l.spaceAfter && !l.lastLine) runs.lastOrNull()?.let { add(it.copy(" ")) }
+                if (l.lineBreak && l !== lines.last()) runs.lastOrNull()?.let { add(it.copy("\n")) }
+                else if (l.spaceAfter && !l.lastLine) runs.lastOrNull()?.let { add(it.copy(" ")) }
             }
             val size = runs.filter { it.text.isNotBlank() }.maxOfOrNull { it.size } ?: first.sizePt.toDouble()
             val pitch = if (next != null) lines.zipWithNext { a, b -> b.yHu - a.yHu }.filter { it > 0 }.sorted().let { it.getOrNull(it.size / 2) }?.div(100.0) else null
