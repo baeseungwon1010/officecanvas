@@ -103,7 +103,7 @@ What it doesn't rebuild:
 - Text boxes join the flow, and text flowing from one column into the next is cut at each column's end.
 - The fonts are named but not embedded (metric clones and TeX fonts are named as the common fonts they stand for).
 
-Conversion runs on the calling thread and holds one page at a time. The `.hwpx` and `.hwp` files have been checked with LibreOffice's H2Orestart filter, with pyhwp, and with this library's own readers, but not yet with Hancom's Hangul.
+Conversion runs on the calling thread and holds one page at a time. The `.hwpx` and `.hwp` files have been checked with LibreOffice's H2Orestart filter, with pyhwp, and with this library's own readers, but not yet with Hancom's Hangul. They save no line positions (Hangul lays the text out on opening), so OfficeCanvas lays them out too when it draws them.
 
 ### Converting Word and Hangul documents
 
@@ -167,6 +167,7 @@ Not rendered: scatter, radar and 3-D charts, inner shadows, glow, reflections, b
 | | HWPX | HWP 5.0 |
 |---|---|---|
 | Lines and page breaks where Hangul saved them | ✓ | ✓ |
+| Files other programs saved without lines (this library's converter among them), laid out here | ✓ | ✓ |
 | Character styles, several per line (size, color, bold, italic, underline, 장평, 자간, super/subscript) | ✓ | ✓ (and strikethrough) |
 | Paragraph alignment (left, right, center, justify, distribute) and tabs | ✓ | ✓ |
 | Paragraph numbers, outline numbers and bullets | ✓ | ✓ |
@@ -238,7 +239,7 @@ The `sample` module is a one-screen app: pick a document and its pages appear in
 
 OfficeCanvas는 PPTX·PPT·DOCX·HWPX·HWP 문서를 안드로이드 기기 안에서 이미지로 그리고, PDF를 고쳐 쓸 수 있는 DOCX·HWPX·HWP 문서로 바꾸는 Kotlin 라이브러리입니다. 서버나 네이티브 라이브러리 없이 동작합니다.
 
-- **문서 그리기**: 슬라이드와 한글 문서는 도형과 줄의 최종 위치가 파일에 저장되어 있어 그 위치를 그대로 읽어 그립니다(HWPX `<hp:lineseg>`, HWP `PARA_LINE_SEG`). 줄 위치를 저장하지 않는 Word 문서와 옛 XML 형식(HWPML) `.hwp`는 직접 줄과 쪽을 나눕니다. `OfficeCanvas.render`로 페이지를 차례로 받거나, `OfficeCanvas.open`으로 한 번 열어 두고 `drawPage`로 화면에 보이는 부분만 원하는 배율로 그립니다.
+- **문서 그리기**: 슬라이드와 한글 문서는 도형과 줄의 최종 위치가 파일에 저장되어 있어 그 위치를 그대로 읽어 그립니다(HWPX `<hp:lineseg>`, HWP `PARA_LINE_SEG`). 줄 위치를 저장하지 않는 Word 문서, 옛 XML 형식(HWPML) `.hwp`, 다른 프로그램이 줄 위치 없이 저장한 HWPX·HWP(이 라이브러리의 변환 결과 포함)는 직접 줄과 쪽을 나눕니다. `OfficeCanvas.render`로 페이지를 차례로 받거나, `OfficeCanvas.open`으로 한 번 열어 두고 `drawPage`로 화면에 보이는 부분만 원하는 배율로 그립니다.
 - **PDF 변환**: `PdfConverter.convert`가 글자를 글꼴의 인코딩으로 읽고 줄·문단·표(병합된 칸과 테두리 포함)·그림·머리말과 꼬리말을 다시 짜서 DOCX·HWPX·HWP로 씁니다.
 - **Word ↔ 한글 변환**: `DocumentConverter.convert`가 DOCX·HWPX·HWP를 서로 바꿉니다. 문단 모양, 표, 그림, 도형과 수식(그림으로), 머리말·꼬리말과 쪽 번호를 옮기고, 저절로 넘어간 쪽은 이어 쓰고 문서가 나눈 쪽은 나눕니다.
 - **웹**: 같은 변환기가 브라우저에서도 돕니다. [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/)에서 써 볼 수 있고, 파일은 브라우저 밖으로 나가지 않습니다.

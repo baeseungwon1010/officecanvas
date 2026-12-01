@@ -15,13 +15,15 @@ import java.io.OutputStream
  * any of them (as [PdfConverter] does). The document is laid out as it is drawn and put back
  * together from its pages: paragraphs with their alignment, indents, spacing, fonts, sizes,
  * weights and colors; tables cell for cell, with merged cells, borders and shading; pictures;
- * the header and footer, with the page number as a field. Each page starts a page.
+ * the header and footer, with the page number as a field; shapes and equations as pictures.
+ * Where the text only ran onto the next page it goes on; where the document broke the page,
+ * the page breaks.
  *
  * ```
  * DocumentConverter.convert(File(dir, "report.hwp"), File(dir, "report.docx"), ConvertFormat.DOCX)
  * ```
  *
- * Not carried over yet: equations, drawn shapes, a text box's place (its text joins the flow),
+ * Not carried over yet: a text box's place (its text joins the flow),
  * footnotes as notes, and styles and list numbering as such (the text and its look are kept).
  * Conversion runs on the calling thread.
  */
