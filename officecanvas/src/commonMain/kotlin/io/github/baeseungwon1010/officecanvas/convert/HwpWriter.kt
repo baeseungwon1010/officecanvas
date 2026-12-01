@@ -19,7 +19,8 @@ import kotlin.math.roundToLong
  * tab and paragraph shapes, the style) and one BodyText section stream per page
  * setup, records compressed as Hangul writes them, pictures in BinData. Record
  * layouts follow version 5.0.3.0 as Hangul saves it: paragraphs (with one line
- * segment each; Hangul lays the text out again), tables, pictures, the header and
+ * segment each, at the top of the page; Hangul lays the text out again, and this
+ * library's reader takes such lines for stand-ins and does too), tables, pictures, the header and
  * footer with a page number.
  */
 internal class HwpWriter(private val out: ByteSink, private val defaultFont: String) : PageSink {

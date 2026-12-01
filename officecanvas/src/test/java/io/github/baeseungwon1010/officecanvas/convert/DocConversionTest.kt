@@ -48,13 +48,6 @@ class DocConversionTest {
 
     private fun bodyText(f: File): String = bodyTexts(f).joinToString("")
 
-    private fun hwpxText(f: File): String = ZipFile(f).use { z ->
-        z.entries().asSequence().filter { it.name.matches(Regex("Contents/section\\d+\\.xml")) }.sortedBy { it.name }.joinToString("") { e ->
-            Regex("<hp:t>(.*?)</hp:t>", RegexOption.DOT_MATCHES_ALL).findAll(z.getInputStream(e).readBytes().decodeToString())
-                .joinToString("") { it.groupValues[1].replace(Regex("<[^>]+>"), "").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"") }
-        }
-    }
-
     private fun norm(s: String) = s.filterNot { it.isWhitespace() || it == '￼' }
 
     /** How much of [a] is in [b] in order: the longest common subsequence over [a]'s length. */
@@ -74,8 +67,8 @@ class DocConversionTest {
             val src = sample(name)
             val want = norm(bodyText(src))
             val out = convert(src, format)
-            // (A .hwpx written here has no saved line layout, which this library's reader needs: its XML is read.)
-            val got = norm(if (format == ConvertFormat.HWPX) hwpxText(out) else texts(out).joinToString(""))
+            // (Read back with this library's readers: a .hwpx written here, saved without its lines, is laid out.)
+            val got = norm(texts(out).joinToString(""))
             val score = inOrder(want, got)
             assertTrue("$name -> $format: ${"%.3f".format(score)} of the text in order", score >= 0.97)
         }
@@ -86,13 +79,18 @@ class DocConversionTest {
         // sample.hwp breaks the page before its last heading; the pages before it only run on.
         for (format in ConvertFormat.values()) {
             val out = convert(sample("hwp_samples/sample.hwp"), format)
-            if (format == ConvertFormat.HWPX) {
-                val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("Contents/section0.xml")).readBytes().decodeToString() }
-                assertTrue(Regex("""<hp:p [^>]*pageBreak="1"[^>]*><hp:run[^>]*><hp:t>3\. 맺음말""").containsMatchIn(xml))
-            } else assertTrue(format.name, bodyTexts(out).any { norm(it).startsWith(norm("3. 맺음말")) })
+            assertTrue(format.name, bodyTexts(out).any { norm(it).startsWith(norm("3. 맺음말")) })
         }
-        // Laid out by the same engine, a Word file's pages come out the same.
-        for (name in samples.filter { it.endsWith(".docx") }) assertEquals(name, texts(sample(name)).size, texts(convert(sample(name), ConvertFormat.DOCX)).size)
+        // Laid out by the same engine, a Word file's pages come out the same; made into a
+        // Hangul file (saved without its lines, so laid out again when read), about the same.
+        for (name in samples.filter { it.endsWith(".docx") }) {
+            val pages = texts(sample(name)).size
+            assertEquals(name, pages, texts(convert(sample(name), ConvertFormat.DOCX)).size)
+            for (format in listOf(ConvertFormat.HWPX, ConvertFormat.HWP)) {
+                val got = texts(convert(sample(name), format)).size
+                assertTrue("$name -> $format: $got pages, not about $pages", got in pages - 1..pages + 1)
+            }
+        }
     }
 
     @Test
