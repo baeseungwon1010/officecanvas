@@ -35,6 +35,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
     private var footer: List<ConvParagraph>? = null
     private var headerTop = 0.0
     private var footerBottom = 0.0
+    /** Top and bottom margins written, to fill in with the header and footer areas. */
+    private val margins = HashSet<Long>()
 
     // Properties, numbered as they are first used.
     private val fonts: MutableMap<String, Int> = LinkedHashMap()
@@ -104,7 +106,10 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
             "<hp:visibility hideFirstHeader=\"0\" hideFirstFooter=\"0\" hideFirstMasterPage=\"0\" border=\"SHOW_ALL\" fill=\"SHOW_ALL\" hideFirstPageNum=\"0\" hideFirstEmptyLine=\"0\" showLineNumber=\"0\"/>" +
             "<hp:lineNumberShape restartType=\"0\" countBy=\"0\" distance=\"0\" startNumber=\"0\"/>" +
             "<hp:pagePr landscape=\"${if (landscape) "NARROWLY" else "WIDELY"}\" width=\"$w\" height=\"$h\" gutterType=\"LEFT_ONLY\">" +
-            "<hp:margin header=\"$HEADER_DISTANCE\" footer=\"$FOOTER_DISTANCE\" gutter=\"0\" left=\"${hu(p.marginLeft)}\" right=\"${hu(p.marginRight)}\" top=\"${hu(p.marginTop)}\" bottom=\"${hu(p.marginBottom)}\"/></hp:pagePr>" +
+            // Hangul's top margin ends where the header starts, and the body starts below
+            // the header: both are known once the header is (marks, filled in at the end).
+            "<hp:margin header=\"\u0000H${hu(p.marginTop).also { margins += it }}\u0000\" footer=\"\u0000F${hu(p.marginBottom).also { margins += it }}\u0000\" gutter=\"0\" left=\"${hu(p.marginLeft)}\" right=\"${hu(p.marginRight)}\" " +
+            "top=\"\u0000T${hu(p.marginTop)}\u0000\" bottom=\"\u0000B${hu(p.marginBottom)}\u0000\"/></hp:pagePr>" +
             "<hp:footNotePr><hp:autoNumFormat type=\"DIGIT\" userChar=\"\" prefixChar=\"\" suffixChar=\")\" supscript=\"0\"/><hp:noteLine length=\"-1\" type=\"SOLID\" width=\"0.12 mm\" color=\"#000000\"/><hp:noteSpacing betweenNotes=\"283\" belowLine=\"567\" aboveLine=\"850\"/><hp:numbering type=\"CONTINUOUS\" newNum=\"1\"/><hp:placement place=\"EACH_COLUMN\" beneathText=\"0\"/></hp:footNotePr>" +
             "<hp:endNotePr><hp:autoNumFormat type=\"DIGIT\" userChar=\"\" prefixChar=\"\" suffixChar=\")\" supscript=\"0\"/><hp:noteLine length=\"14692344\" type=\"SOLID\" width=\"0.12 mm\" color=\"#000000\"/><hp:noteSpacing betweenNotes=\"0\" belowLine=\"567\" aboveLine=\"850\"/><hp:numbering type=\"CONTINUOUS\" newNum=\"1\"/><hp:placement place=\"END_OF_DOCUMENT\" beneathText=\"0\"/></hp:endNotePr>" +
             listOf("BOTH", "EVEN", "ODD").joinToString("") { t -> "<hp:pageBorderFill type=\"$t\" borderFillIDRef=\"1\" textBorder=\"PAPER\" headerInside=\"0\" footerInside=\"0\" fillArea=\"PAPER\"><hp:offset left=\"1417\" right=\"1417\" top=\"1417\" bottom=\"1417\"/></hp:pageBorderFill>" } +
@@ -258,9 +263,15 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         val bodyWidth = section?.let { hu(it.width - it.marginLeft - it.marginRight) } ?: 42520
         header?.let { paras -> decor.append(headerFooter("header", paras, bodyWidth, hu(maxOf(section?.marginTop?.minus(headerTop) ?: 0.0, 10.0)))) }
         footer?.let { paras -> decor.append(headerFooter("footer", paras, bodyWidth, hu(maxOf(section?.marginBottom?.minus(footerBottom) ?: 0.0, 10.0)))) }
-        val headerDistance = hu(headerTop).toString(); val footerDistance = hu(footerBottom).toString()
         text("version.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="Hancom Office Hangul" appVersion="13, 0, 0, 3901 WIN32LEWindows_10"/>""")
-        val marks = mapOf(HEADER_CTRL to decor.toString(), HEADER_DISTANCE to headerDistance, FOOTER_DISTANCE to footerDistance)
+        val marks = HashMap<String, String>()
+        marks[HEADER_CTRL] = decor.toString()
+        for (m in margins) {
+            val top = if (header != null) minOf(hu(headerTop), m) else m
+            val bottom = if (footer != null) minOf(hu(footerBottom), m) else m
+            marks["\u0000T$m\u0000"] = top.toString(); marks["\u0000H$m\u0000"] = (m - top).toString()
+            marks["\u0000B$m\u0000"] = bottom.toString(); marks["\u0000F$m\u0000"] = (m - bottom).toString()
+        }
         try {
             for ((i, s) in sections.withIndex()) zip.addStreamed("Contents/section$i.xml") { w ->
                 w.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec $NS>""".encodeToByteArray())
@@ -369,8 +380,6 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         fun spacingPercent(r: ConvRun) = if (r.size <= 0) 0 else roundHalfUp(r.spacing / r.size * 100).toInt().coerceIn(-50, 50)
 
         private const val HEADER_CTRL = "\u0000DECOR\u0000"
-        private const val HEADER_DISTANCE = "\u0000HDR\u0000"
-        private const val FOOTER_DISTANCE = "\u0000FTR\u0000"
         private const val NS = "xmlns:ha=\"http://www.hancom.co.kr/hwpml/2011/app\" xmlns:hp=\"http://www.hancom.co.kr/hwpml/2011/paragraph\" " +
             "xmlns:hp10=\"http://www.hancom.co.kr/hwpml/2016/paragraph\" xmlns:hs=\"http://www.hancom.co.kr/hwpml/2011/section\" " +
             "xmlns:hc=\"http://www.hancom.co.kr/hwpml/2011/core\" xmlns:hh=\"http://www.hancom.co.kr/hwpml/2011/head\" " +

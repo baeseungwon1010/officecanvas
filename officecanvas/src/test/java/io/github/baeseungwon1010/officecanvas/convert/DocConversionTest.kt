@@ -132,4 +132,28 @@ class DocConversionTest {
         val ppt = sample("pptx_samples/sample_deck.pptx")
         try { convert(ppt, ConvertFormat.DOCX); fail("converted a deck") } catch (e: OfficeCanvasException) { }
     }
+
+    @Test
+    fun `a header first met on a later page is written, and the body starts where the source's did`() {
+        // A cover page without a header, then pages with one, 40 pt from the paper's top
+        // over a body 72 pt from it.
+        val header = listOf(ConvParagraph(listOf(ConvRun("Running head", "Arial", 9.0))))
+        fun page(n: Int, withHeader: Boolean) = ConvPage(595.0, 842.0, 72.0, 72.0, 72.0, 72.0,
+            listOf(ConvParagraph(listOf(ConvRun("Page $n body", "Arial", 11.0)))),
+            header = if (withHeader) header else emptyList(), headerTop = if (withHeader) 40.0 else 0.0)
+        for (format in listOf(ConvertFormat.HWPX, ConvertFormat.HWP)) {
+            val out = ByteBuilder()
+            val sink = if (format == ConvertFormat.HWPX) HwpxWriter(out, "Arial") else HwpWriter(out, "Arial")
+            sink.apply { page(page(1, false)); page(page(2, true)); page(page(3, true)); finish() }
+            val f = File.createTempFile("head", "." + format.name.lowercase()).apply { deleteOnExit(); writeBytes(out.toByteArray()) }
+            DocConversion.read(MappedSource(f)).use { src ->
+                val pages = src.doc.pages
+                assertEquals(format.name, 3, pages.size)
+                for (p in pages) assertEquals(format.name, 7200L, p.bodyYHu)
+                // (The section's header shows from its first page here.)
+                assertTrue(format.name, pageTexts(pages[2].elements).any { "Running head" in it })
+                assertEquals(format.name, "Page 3 body", pageTexts(pages[2].elements.filter { it.yHu >= 0 }).joinToString("").trim())
+            }
+        }
+    }
 }

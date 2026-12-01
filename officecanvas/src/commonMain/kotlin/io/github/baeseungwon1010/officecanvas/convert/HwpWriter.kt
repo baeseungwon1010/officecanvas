@@ -30,6 +30,8 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
     private var body = Records()
     private var section: ConvPage? = null
     private var pendingSecd = false
+    /** Writing a section's deferred first paragraph. */
+    private var replaying = false
     private var header: List<ConvParagraph>? = null
     private var footer: List<ConvParagraph>? = null
     private var headerTop = 0.0
@@ -114,6 +116,22 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
         t.shape(firstShape)
         val children = ArrayList<(Records, Int) -> Unit>()
         val secd = pendingSecd && level == 0
+        // The section's first paragraph carries its definition (whose margins depend on
+        // the header and footer) and the header and footer, which a later page may be
+        // the first to have: it is written at the end, when they are known.
+        if (secd && !replaying) {
+            pendingSecd = false
+            val page = section!!
+            into.defer {
+                val r = Records()
+                val current = section
+                section = page; pendingSecd = true; replaying = true
+                paragraph(r, level, p, breakBefore, floats)
+                section = current; replaying = false
+                r.bytes()
+            }
+            return
+        }
         if (secd) {
             pendingSecd = false
             t.control(2, "secd"); children += { r, l -> sectionDef(r, l) }
@@ -411,8 +429,10 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
         // Version 5.0.3.0; compressed; encryption version 4.
         byteArrayOf(0, 3, 0, 5, 1, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0).copyInto(head, 32)
         cfb.add("FileHeader", head)
+        // The sections first: their first paragraphs, written now, may add shapes and pictures.
+        val bodies = sections.map { deflate(it.bytes()) }
         cfb.add("DocInfo", deflate(docInfo()))
-        for ((i, s) in sections.withIndex()) cfb.add("BodyText/Section$i", deflate(s.bytes()))
+        for ((i, b) in bodies.withIndex()) cfb.add("BodyText/Section$i", b)
         for ((i, pic) in pictures.withIndex()) cfb.add("BinData/BIN${hex4(i + 1)}.${pic.first}", deflate(pic.second))
         cfb.add("\u0005HwpSummaryInformation", summary())
         cfb.add("PrvText", previewText())
@@ -435,13 +455,25 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
 
     private class Records {
         private val out = ByteBuilder()
+        /** Records written at the end ([defer]), by where they go. */
+        private val later = ArrayList<Pair<Int, () -> ByteArray>>()
+        /** Records [make] gives when [bytes] is called, here in the stream. */
+        fun defer(make: () -> ByteArray) { later += out.size to make }
         fun add(tag: Int, level: Int, data: ByteArray) {
             val size = data.size
             val h = tag or (level shl 10) or ((if (size >= 0xFFF) 0xFFF else size) shl 20)
             val b = Bytes(); b.u32(h); if (size >= 0xFFF) b.u32(size)
             out.write(b.bytes()); out.write(data)
         }
-        fun bytes(): ByteArray = out.toByteArray()
+        fun bytes(): ByteArray {
+            if (later.isEmpty()) return out.toByteArray()
+            val all = ByteBuilder(out.size + 4096)
+            val data = out.toByteArray()
+            var at = 0
+            for ((pos, make) in later) { all.write(data, at, pos - at); all.write(make()); at = pos }
+            all.write(data, at, data.size - at)
+            return all.toByteArray()
+        }
     }
 
     private class Bytes {
