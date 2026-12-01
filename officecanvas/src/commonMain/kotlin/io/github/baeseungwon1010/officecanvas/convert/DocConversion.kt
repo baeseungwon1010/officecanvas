@@ -418,7 +418,8 @@ internal object DocConversion {
                         }
                     }
                     is HwpxElement.Drawing -> {
-                        flush(true)
+                        // (A shape alone floats: a paragraph's shading or border drawn behind its lines doesn't end it.)
+                        if (e.content.isNotEmpty()) flush(true)
                         // A text box's text goes in the flow where the box is; a shape floats where it was, drawn as a picture.
                         if (e.content.isNotEmpty()) {
                             // A text box's frame behind its text.
