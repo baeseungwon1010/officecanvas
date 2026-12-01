@@ -583,6 +583,9 @@ internal object HwpParser {
             }
             val down = blocksEnd - shape.prev
             if (blocks.isNotEmpty()) lines = blocks + lines.map { it.at(it.xHu, it.yHu + down) }
+            // With no text of its own, the paragraph's empty line sits under the object and
+            // what follows starts at the object's bottom (as Hangul saves such paragraphs).
+            if (blocks.isNotEmpty() && laid.empty) return LaidParagraph(TextFlow.Laid(blocks, blocksEnd + shape.next, blocksEnd + shape.next, false, laid.lead), floats)
             return LaidParagraph(TextFlow.Laid(lines, laid.height + down, laid.bottom + down, laid.empty && blocks.isEmpty(), laid.lead), floats)
         }
 

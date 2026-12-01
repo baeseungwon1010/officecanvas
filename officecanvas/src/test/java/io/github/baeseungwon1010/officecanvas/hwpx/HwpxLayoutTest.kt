@@ -85,6 +85,8 @@ class HwpxLayoutTest {
         val before = runs(page).single { it.text == "before" }
         val after = runs(page).single { it.text == "after" }
         assertTrue("table at ${t.yHu}, before at ${before.yHu}", t.yHu >= before.yHu + before.heightHu)
-        assertTrue("after at ${after.yHu}, table ends ${t.yHu + t.heightHu}", after.yHu >= t.yHu + t.heightHu)
+        // The table's paragraph has no text: its empty line sits under the table, and the
+        // next paragraph starts at the table's bottom, as Hangul saves it.
+        assertEquals(t.yHu + t.heightHu, after.yHu)
     }
 }
