@@ -50,7 +50,7 @@ class DocConvertTool {
         fun walk(els: List<HwpxElement>, depth: Int = 0) {
             val sb = StringBuilder()
             for (e in els) when (e) {
-                is HwpxElement.TextRun -> { sb.append(e.text); if (e.lastLine) { paras += sb.toString(); sb.setLength(0) } }
+                is HwpxElement.TextRun -> { sb.append(e.text); if (e.lastLine && !e.lineBreak) { paras += sb.toString(); sb.setLength(0) } }
                 is HwpxElement.Table -> {
                     // (The rest of a table a page broke is the same table, its repeated header rows left out.)
                     val rows = e.cells.drop(if (e.continued) e.repeatedRows else 0).map { row -> row.filterNotNull().map { c -> c.elements.filterIsInstance<HwpxElement.TextRun>().joinToString("") { it.text } } }
