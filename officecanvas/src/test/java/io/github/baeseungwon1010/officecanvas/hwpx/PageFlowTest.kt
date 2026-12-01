@@ -99,4 +99,21 @@ class PageFlowTest {
         // Every other row shows up once.
         assertEquals((1 until 10).map { "row $it" }, pages.flatMap { p -> p.cells.drop(1).map { it[0]!!.runs.single().text } })
     }
+
+    @Test
+    fun `a table moved whole to the next page is no continuation, one cut between rows is`() {
+        val flow = PageFlow(70000)
+        flow.add(line(60000, "text"), laidOut = true)
+        // Two rows of 6000 starting at 65000: neither fits, so the whole table moves on.
+        val two = HwpxElement.Table(0, 65000, 40000, 12000, listOf(40000), listOf(6000, 6000), List(2) { listOf(TableCell(1, 1, emptyList())) })
+        flow.add(two, laidOut = true)
+        // Ten rows of 6000 from 30000 on the next page: six stay, four go on.
+        val ten = HwpxElement.Table(0, 30000, 40000, 60000, listOf(40000), List(10) { 6000L }, List(10) { listOf(TableCell(1, 1, emptyList())) })
+        flow.add(ten, laidOut = true)
+        val tables = flow.finish().map { p -> p.value.filterIsInstance<HwpxElement.Table>() }
+        assertEquals(listOf(0, 2, 1), tables.map { it.size })
+        assertEquals(listOf(false, false), tables[1].map { it.continued })
+        assertEquals(listOf(2, 6), tables[1].map { it.cells.size })
+        assertTrue(tables[2].single().continued)
+    }
 }

@@ -113,7 +113,7 @@ DocumentConverter.convert(File(dir, "report.hwp"), File(outDir, "report.docx"), 
 
 The document is read as the renderer reads it and put back together: paragraphs with their alignment, indents, tab stops, spacing, fonts, sizes, weights and colors; tables cell for cell with merged cells, borders and shading (one that ran over pages is one table again); pictures, cropped as shown; shapes and equations as pictures where they sit; the header and footer with the page number as a field. Where the text only ran onto the next page it goes on without a break; where the document broke the page, the page breaks. Not carried over as such: styles, list numbering (its labels stay as text), footnotes (their text stays at the page's foot), a text box's place (its text joins the flow), and fields other than the page number. In the browser equations aren't drawn yet.
 
-On 69 real Hangul documents converted to Word, 99.8 % of the text comes out in order, 98.1 % of paragraphs whole and 97.8 % of tables matched; on 81 real Word documents converted to HWPX, 99.7 %, 99.0 % and 97.5 % (scored against the source documents themselves). A page takes 15 to 40 ms on a desktop JVM. [docs/TESTING.md](docs/TESTING.md) has the page counts.
+On 69 real Hangul documents converted to Word, 99.8 % of the text comes out in order, 98.1 % of paragraphs whole and 97.8 % of tables matched; on 81 real Word documents converted to HWPX, 99.7 %, 99.0 % and 98.3 % (scored against the source documents themselves). A page takes 15 to 40 ms on a desktop JVM. [docs/TESTING.md](docs/TESTING.md) has the page counts.
 
 ### In the browser
 

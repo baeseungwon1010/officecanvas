@@ -209,7 +209,8 @@ internal class PageFlow(private val bodyHeightHu: Long) {
             if (full || ++guard > Limits.MAX_PAGES) return
             newPage()
             lastY = 0
-            rest = rows(rest, fit, heights.size, 0, heights.drop(fit).sum()).copy(continued = true, repeatedRows = 0)
+            // (A table moved whole to the next page is no continuation.)
+            rest = rows(rest, fit, heights.size, 0, heights.drop(fit).sum()).copy(continued = rest.continued || fit > 0, repeatedRows = 0)
             if (header != null) {
                 rest = rest.copy(
                     heightHu = header.heightHu + rest.heightHu, rowHeightsHu = header.rowHeightsHu + rest.rowHeightsHu,
