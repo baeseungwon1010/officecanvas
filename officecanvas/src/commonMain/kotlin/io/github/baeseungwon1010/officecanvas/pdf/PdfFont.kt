@@ -40,15 +40,41 @@ internal class PdfFont private constructor(
     class Glyph(val code: Long, val text: String, val width: Double, val isSpace: Boolean)
 
     private val symbolFont = Regex("(?i)wingdings|webdings|symbol|dingbat").containsMatchIn(baseName)
+    private val wingFont = Regex("(?i)wingdings|webdings|dingbat").containsMatchIn(baseName)
+    /** LibreOffice's font, standing in for Word's Symbol and Wingdings alike (their codes kept as the text). */
+    private val openSymbol = baseName.contains("OpenSymbol", ignoreCase = true)
 
-    /** Symbol fonts' private-use code points (U+F020-F0FF, how Word writes their characters) as the characters they show. */
+    /**
+     * Symbol fonts' codes as the characters they show: private-use code points (U+F020-F0FF, how
+     * Word writes them), and in a Wingdings font text given as its codes in Latin-1 (or Windows-1252).
+     */
     private fun unPrivate(t: String): String {
-        if (!symbolFont || t.none { it in '\uF020'..'\uF0FF' }) return t
-        val wing = !baseName.contains("Symbol", ignoreCase = true)
-        return t.map { ch ->
-            if (ch !in '\uF020'..'\uF0FF') ch.toString()
-            else { val c = ch.code - 0xF000; if (wing) WINGDINGS[c] ?: "•" else PdfEncodings.SYMBOL[c] ?: "•" }
-        }.joinToString("")
+        if (!symbolFont || t.none { symbolChar(it) != null }) return t
+        return t.map { ch -> symbolChar(ch) ?: ch.toString() }.joinToString("")
+    }
+
+    private fun symbolChar(ch: Char): String? {
+        if (ch in '\uF020'..'\uF0FF') {
+            val c = ch.code - 0xF000
+            return when {
+                c == 0x20 -> " "
+                wingFont -> WINGDINGS[c] ?: "•"
+                // (Which font OpenSymbol stands for isn't saved: the codes lists use from Wingdings, the rest Symbol's.)
+                openSymbol && c in WINGDINGS_BULLETS -> WINGDINGS[c]
+                else -> PdfEncodings.SYMBOL[c] ?: "•"
+            }
+        }
+        if (ch == ' ' || ch.code < 0x21) return null
+        if (wingFont) return wingdingsCode(ch)?.let { WINGDINGS[it] ?: "•" }
+        // A letter of Latin-1 in OpenSymbol (which has none) is a Wingdings code too.
+        if (openSymbol && ch in '\u00C0'..'\u00FF' && ch.isLetter()) return WINGDINGS[ch.code] ?: "•"
+        return null
+    }
+
+    /** The code a Wingdings character was written as: Latin-1, Windows-1252's own in 0x80-0x9F. */
+    private fun wingdingsCode(ch: Char): Int? = when {
+        ch.code in 0x21..0x7E || ch.code in 0xA0..0xFF -> ch.code
+        else -> WIN_ANSI_HIGH[ch]
     }
 
     /** The glyphs of a shown string; [width] in text space units (before font size). */
@@ -91,8 +117,16 @@ internal class PdfFont private constructor(
             0x6C to "●", 0x6D to "❍", 0x6E to "■", 0x6F to "□", 0x70 to "◻", 0x71 to "❑", 0x72 to "❒", 0x73 to "⬧", 0x74 to "⧫",
             0x75 to "◆", 0x76 to "❖", 0x77 to "⬥", 0x9F to "•", 0xA0 to "▪", 0xA1 to "○", 0xA2 to "⭕", 0xA4 to "◉", 0xA7 to "▪",
             0xA8 to "◻", 0xD8 to "➢", 0xD9 to "⮙", 0xE0 to "➔", 0xE8 to "➔", 0xF0 to "⇨", 0xFB to "✗", 0xFC to "✓", 0xFD to "☒", 0xFE to "☑",
-            0x4A to "☺", 0x4B to "😐", 0x4C to "☹", 0x46 to "☞", 0x43 to "👍", 0x21 to "✏", 0x22 to "✂"
+            0x4A to "☺", 0x4B to "😐", 0x4C to "☹", 0x46 to "☞", 0x43 to "👍", 0x21 to "✏", 0x22 to "✂", 0x28 to "☎", 0xDF to "←", 0xE6 to "↘"
         )
+
+        /** Wingdings' list bullets whose codes in Symbol are letters a document seldom shows that way. */
+        private val WINGDINGS_BULLETS = setOf(0x6C, 0x6E, 0x75, 0x76, 0x9F, 0xA7, 0xA8, 0xD8, 0xE0, 0xE8, 0xF0, 0xFB, 0xFC, 0xFD, 0xFE)
+
+        /** Windows-1252's characters in 0x80-0x9F to their codes. */
+        private val WIN_ANSI_HIGH: Map<Char, Int> by lazy {
+            (0x80..0x9F).mapNotNull { c -> PdfEncodings.WIN_ANSI[c]?.singleOrNull()?.let { it to c } }.toMap()
+        }
 
         /** Standard 14 font names to the families documents expect. */
         private val STANDARD = mapOf(

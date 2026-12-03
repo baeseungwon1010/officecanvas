@@ -186,6 +186,36 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `symbol fonts' bullets come out as the characters they show`() {
+        // LibreOffice sets Word's Symbol and Wingdings characters in OpenSymbol, their codes kept as the text
+        // (private use, or a Latin-1 letter); some writers give a Wingdings font's text as its codes in Latin-1.
+        val cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def 1 begincodespacerange <00> <FF> endcodespacerange " +
+            "3 beginbfchar <01> <F06E> <02> <F061> <03> <00E6> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"
+        val fonts = mapOf(
+            "F1" to "Helvetica",
+            "F2" to "<< /Type /Font /Subtype /TrueType /BaseFont /CAAAAA+OpenSymbol /FirstChar 0 /LastChar 3 /Widths [0 600 600 600] /ToUnicode 8 0 R >>",
+            "F3" to "<< /Type /Font /Subtype /TrueType /BaseFont /Wingdings-Regular /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 255 /Widths [${List(224) { 800 }.joinToString(" ")}] >>"
+        )
+        val lines = listOf("F2" to "<01>", "F2" to "<02>", "F2" to "<03>", "F3" to "(\\340)", "F3" to "(\\237)", "F3" to "(l)")
+        val content = StringBuilder("BT\n")
+        for ((k, l) in lines.withIndex()) content.append("/${l.first} 12 Tf 1 0 0 1 72 ${700 - k * 30} Tm ${l.second} Tj /F1 12 Tf 1 0 0 1 90 ${700 - k * 30} Tm (line $k) Tj\n")
+        content.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(content.toString(), fonts, listOf("<< /Length ${cmap.length} >>\nstream\n$cmap\nendstream")), out, ConvertFormat.DOCX)
+        val doc = DocxParser.parse(out)
+        try {
+            val text = texts(all(doc.pages[0].elements)).joinToString("\n")
+            // Wingdings' square and arrow, Symbol's alpha, Wingdings' arrow, bullet and dot.
+            for (want in listOf("■", "α", "↘", "➔", "•", "●")) assertTrue("$want in $text", want in text)
+            for (not in listOf("ν", "æ", "à", "Ÿ")) assertTrue("$not in $text", not !in text)
+            // (A space after a symbol, in its font, stays a space.)
+            assertTrue(text, "➔ line 3" in text && "● line 5" in text)
+        } finally {
+            doc.resources?.close()
+        }
+    }
+
+    @Test
     fun `tables ruled across, one under another, an empty line between, stay apart`() {
         // Two tables of three rows ruled only across, 20 pt apart; then a form with two empty rows, one table.
         val content = StringBuilder("0 g\n")
