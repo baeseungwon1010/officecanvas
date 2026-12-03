@@ -1395,51 +1395,75 @@ internal object PdfLayout {
                 if (overlap > (start.x1 - start.x0) * 0.7 && overlap > (h.x1 - h.x0) * 0.7) group += h
             }
             if (group.size < 3) continue
-            val ys = cluster(group.map { it.y })
-            if (ys.size < 3) continue
+            val allYs = cluster(group.map { it.y })
+            if (allYs.size < 3) continue
             val x0 = group.minOf { it.x0 }; val x1 = group.maxOf { it.x1 }
-            val pieces = index.within(x0, x1, ys.first(), ys.last())
-            if (pieces.size < 4) continue
-            // How many rows' text covers each half point across.
-            val rows = ys.size - 1
-            // Each row's pieces (a piece on a rule is in both rows), found once.
-            val inRow = Array(rows) { ArrayList<Line>() }
-            for (l in pieces) for (r in span(ys, l.baseline - l.size * 0.3)) inRow[r] += l
-            val bins = ((x1 - x0) * 2).toInt().coerceIn(1, 20_000)
-            val cover = IntArray(bins)
-            for (r in 0 until rows) {
-                val hit = BooleanArray(bins)
-                for (l in inRow[r]) {
-                    for (b in ((l.x0 - x0) * 2).toInt().coerceIn(0, bins - 1)..((l.x1 - x0) * 2).toInt().coerceIn(0, bins - 1)) hit[b] = true
-                }
-                for (b in 0 until bins) if (hit[b]) cover[b]++
+            val all = index.within(x0, x1, allYs.first(), allYs.last())
+            if (all.size < 4) continue
+            // Tables one under another, an empty paragraph between: a band with no text
+            // between two rows with some, across the whole width, is the gap between them
+            // (several empty rows in a row are a form's, and stay).
+            val filled = BooleanArray(allYs.size - 1)
+            for (l in all) for (r in span(allYs, l.baseline - l.size * 0.3)) filled[r] = true
+            val cuts = (1 until allYs.size - 2).filter { r ->
+                !filled[r] && filled[r - 1] && filled[r + 1] &&
+                    group.filter { abs(it.y - allYs[r]) < 2.5 || abs(it.y - allYs[r + 1]) < 2.5 }.let { b -> b.isNotEmpty() && b.all { it.x0 <= x0 + 2 && it.x1 >= x1 - 2 } }
             }
-            val seps = ArrayList<Double>()
-            var b = 0
-            while (b < bins) {
-                if (cover[b] <= rows / 5) {
-                    var e = b
-                    while (e + 1 < bins && cover[e + 1] <= rows / 5) e++
-                    // A gap at either edge is margin, not a boundary.
-                    if (b > 0 && e < bins - 1 && e - b >= 2) seps += x0 + (b + e + 1) / 4.0
-                    b = e + 1
-                } else b++
+            val bounds = listOf(-1) + cuts + listOf(allYs.size - 1)
+            // (Rules that made no table may start one further down; too many cells, none.)
+            var tooMany = false
+            for ((from, to) in bounds.zipWithNext()) {
+                val ys = allYs.subList(from + 1, to + 1)
+                if (ys.size < 2) continue
+                val pieces = if (cuts.isEmpty()) all else all.filter { l -> (l.baseline - l.size * 0.3) in ys.first()..ys.last() }
+                if (pieces.size < 2) continue
+                val parts = group.filter { it.y >= ys.first() - 2.5 && it.y <= ys.last() + 2.5 }
+                openGrid(ys, x0, x1, pieces, parts.flatMap { it.parts }, content) { tooMany = true }?.let { out += it; used += parts }
             }
-            if (seps.isEmpty()) continue
-            // More cells than a word processor's table holds: not a table (nor worth trying again).
-            if (seps.size + 1 > MAX_COLUMNS || (seps.size + 1).toLong() * rows > MAX_CELLS) { used += group; continue }
-            val xs = listOf(x0) + seps + listOf(x1)
-            val virtual = ArrayList<Ruling>()
-            for (x in seps) for (r in 0 until rows) {
-                val crossed = inRow[r].any { l -> l.x0 < x - 0.5 && l.x1 > x + 0.5 }
-                if (!crossed) virtual += Ruling(x, ys[r], x, ys[r + 1], 0.0, 0)
-            }
-            used += group
-            val grid = TableGrid(xs, ys, group.flatMap { it.parts }, virtual, content.rects)
-            grid.lines += pieces
-            out += grid
+            if (tooMany) used += group
         }
         return out
+    }
+
+    /** An open table's grid over the rows between [ys]: columns where the text leaves the same gap in most rows. */
+    private fun openGrid(ys: List<Double>, x0: Double, x1: Double, pieces: List<Line>, rulings: List<Ruling>, content: PdfPageContent, tooMany: () -> Unit): TableGrid? {
+        // How many rows' text covers each half point across.
+        val rows = ys.size - 1
+        // Each row's pieces (a piece on a rule is in both rows), found once.
+        val inRow = Array(rows) { ArrayList<Line>() }
+        for (l in pieces) for (r in span(ys, l.baseline - l.size * 0.3)) inRow[r] += l
+        val bins = ((x1 - x0) * 2).toInt().coerceIn(1, 20_000)
+        val cover = IntArray(bins)
+        for (r in 0 until rows) {
+            val hit = BooleanArray(bins)
+            for (l in inRow[r]) {
+                for (b in ((l.x0 - x0) * 2).toInt().coerceIn(0, bins - 1)..((l.x1 - x0) * 2).toInt().coerceIn(0, bins - 1)) hit[b] = true
+            }
+            for (b in 0 until bins) if (hit[b]) cover[b]++
+        }
+        val seps = ArrayList<Double>()
+        var b = 0
+        while (b < bins) {
+            if (cover[b] <= rows / 5) {
+                var e = b
+                while (e + 1 < bins && cover[e + 1] <= rows / 5) e++
+                // A gap at either edge is margin, not a boundary.
+                if (b > 0 && e < bins - 1 && e - b >= 2) seps += x0 + (b + e + 1) / 4.0
+                b = e + 1
+            } else b++
+        }
+        if (seps.isEmpty()) return null
+        // More cells than a word processor's table holds: not a table.
+        if (seps.size + 1 > MAX_COLUMNS || (seps.size + 1).toLong() * rows > MAX_CELLS) { tooMany(); return null }
+        val xs = listOf(x0) + seps + listOf(x1)
+        val virtual = ArrayList<Ruling>()
+        for (x in seps) for (r in 0 until rows) {
+            val crossed = inRow[r].any { l -> l.x0 < x - 0.5 && l.x1 > x + 0.5 }
+            if (!crossed) virtual += Ruling(x, ys[r], x, ys[r + 1], 0.0, 0)
+        }
+        val grid = TableGrid(xs, ys, rulings, virtual, content.rects)
+        grid.lines += pieces
+        return grid
     }
 
     /** Collinear rulings that touch, joined. */

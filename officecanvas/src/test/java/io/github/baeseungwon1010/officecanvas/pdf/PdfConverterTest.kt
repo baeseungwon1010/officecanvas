@@ -186,6 +186,34 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `tables ruled across, one under another, an empty line between, stay apart`() {
+        // Two tables of three rows ruled only across, 20 pt apart; then a form with two empty rows, one table.
+        val content = StringBuilder("0 g\n")
+        val text = StringBuilder("BT /F1 10 Tf\n")
+        fun table(name: String, top: Double, filled: List<Boolean>) {
+            for (k in 0..filled.size) content.append("72 ${top - k * 20} 468 0.75 re f\n")
+            for ((r, f) in filled.withIndex()) if (f) for (c in 0..1) text.append("1 0 0 1 ${80 + c * 220} ${top - r * 20 - 14} Tm ($name $r $c) Tj\n")
+        }
+        table("A", 700.0, List(3) { true })
+        table("B", 620.0, List(3) { true })
+        table("C", 400.0, listOf(true, false, false, true, true))
+        content.append(text).append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(content.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val doc = DocxParser.parse(out)
+        try {
+            val tables = all(doc.pages[0].elements).filterIsInstance<HwpxElement.Table>()
+            fun cellTexts(t: HwpxElement.Table) = t.cells.map { row -> row.map { c -> c?.let { texts(it.elements).joinToString(" ").trim() } ?: "" } }
+            val got = tables.map { cellTexts(it) }
+            assertEquals(got.toString(), (0..2).map { r -> listOf("A $r 0", "A $r 1") }, got.single { t -> t.flatten().any { "A 0 0" in it } })
+            assertEquals(got.toString(), (0..2).map { r -> listOf("B $r 0", "B $r 1") }, got.single { t -> t.flatten().any { "B 0 0" in it } })
+            assertEquals(got.toString(), 5, got.single { t -> t.flatten().any { "C 0 0" in it } }.size)
+        } finally {
+            doc.resources?.close()
+        }
+    }
+
+    @Test
     fun `a table drawn as a box round each cell, the boxes apart, is one table`() {
         // An HTML table with cell spacing: a frame, and in it a box round each cell, 2.4 pt from the next.
         val content = StringBuilder("0.5 g\n")
