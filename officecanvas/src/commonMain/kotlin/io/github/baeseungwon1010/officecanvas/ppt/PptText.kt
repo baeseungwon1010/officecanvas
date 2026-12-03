@@ -325,6 +325,8 @@ internal fun fixSymbolText(text: String, font: String?, symbolFont: String? = nu
             val face = if (code in 0xF000..0xF0FF && symbolFont != null) symbolFont else font
             val table = symbolTable(face)
             when {
+                // (A space is a space in every font.)
+                low == 0x20 -> append(' ')
                 table != null && low in 0x20..0xFF ->
                     append(table[low] ?: if (face?.lowercase()?.contains("symbol") == true) ch else '\u2022')
                 code in 0xF020..0xF0FF -> append(low.toChar())
