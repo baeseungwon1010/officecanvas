@@ -96,6 +96,12 @@ For PDF conversion, `PdfConvertTool` converts a PDF or a directory of them (`-Po
 
 For `.pptx`, `RenderFileTool` also accepts a directory (`-Pofficecanvas.input=<dir>`) and renders every document in it into its own subdirectory, which makes it practical to score a whole set of decks after each change. On 34 real decks (447 slides) the mean difference score is 1.8; the largest remaining differences are 3-D perspective and Hangul set in different fallback fonts.
 
+## Writing PDFs
+
+`PdfExportTest` writes each fixture as a PDF and reads it back with this library's own PDF reader: a page for a page, each the document's size, the text in order, a ligature's letters apart, text where the canvas drew it, and a glyph or picture drawn twice written once. `PdfExportTool` writes documents as PDFs for looking at outside the tests (`-Pofficecanvas.input=<file or dir> -Pofficecanvas.output=<dir>`, times in `TIMES`).
+
+On 35 real documents (10 `.hwp`, 5 `.ppt`, 10 `.pptx`, 10 `.docx`; 592 pages, 17 s together on a desktop JVM) every PDF passes `qpdf --check`, and each page drawn by MuPDF was compared with the bitmap the renderer draws at 800 px, both blurred by 2 px so that the two rasterizers' anti-aliasing doesn't count: 0.24 % of pixels differ by more than 40 on average, 2.9 % on the worst page. What differs is thin rules, which the bitmap widens to a whole pixel and the PDF keeps at their width. The 25 of them that LibreOffice also exported come to 33 MB against LibreOffice's 27 MB: the long Hangul documents less than half, slides with pictures up to twice the size, since pictures are decoded and written again where LibreOffice copies the original JPEG.
+
 ## Looking inside a file
 
 - `tools/pptdump.py deck.ppt [slide]`: each slide's shapes with their type, FOPT properties (including the sizes of complex ones), picture types and PPT9 tags.

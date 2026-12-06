@@ -2,7 +2,7 @@
 
 Office and Hangul documents on Android, and PDFs back into editable documents, in plain Kotlin with no native code, no server and no dependencies beyond the platform.
 
-- **Render** PowerPoint (`.pptx`, `.ppt`), Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents to Android `Bitmap`s, or draw any part of a page at any zoom.
+- **Render** PowerPoint (`.pptx`, `.ppt`), Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents to Android `Bitmap`s, draw any part of a page at any zoom, or write them as PDFs with text that can be searched and copied.
 - **Convert** PDFs into Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents with paragraphs, tables, pictures, headers and footers rebuilt, and Word and Hangul documents into one another.
 - **In the browser**: the converter also runs as WebAssembly. Try it at [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/); files never leave the browser.
 
@@ -79,6 +79,19 @@ doc.close()
 - Pictures are decoded at the resolution they land at, and kept between draws in a cache of `pictureCacheBytes` (default 48 MB); the text laid out for the page drawn last is kept too, so drawing the same page again while zooming is quick.
 - Use a document from one thread at a time, off the main thread, and draw onto a bitmap-backed canvas. `close()` releases the file and the cached pictures.
 - `render` is built on the same drawing: a page drawn with `drawPage` at the size `render` gives comes out the same.
+
+### Writing PDFs
+
+```kotlin
+OfficeCanvas.toPdf(context, File(dir, "report.hwp"), File(dir, "report.pdf"))   // or doc.writePdf(outputStream)
+```
+
+A page of the PDF for each page or slide, each the size it is in the document, drawn by the same code that draws the bitmaps:
+
+- Text stays text: each character is set in the outline of the font that draws it on the device (fallback fonts included) with its character beside it, so it can be searched and copied and looks the same in any viewer without the font files.
+- Lines and shapes stay vectors. Pictures go in at up to `dpi` (default 200) dots per inch, as JPEG when they look like photographs, and a picture on many pages once.
+- What PDF has no plain way to say, gradients and soft shadows, goes in as a picture of just that part.
+- Needs Android 8.0 (API 26). It runs on the calling thread and holds one page at a time.
 
 ### Converting PDFs
 
@@ -240,6 +253,7 @@ The `sample` module is a one-screen app: pick a document and its pages appear in
 OfficeCanvas는 PPTX·PPT·DOCX·HWPX·HWP 문서를 안드로이드 기기 안에서 이미지로 그리고, PDF를 고쳐 쓸 수 있는 DOCX·HWPX·HWP 문서로 바꾸는 Kotlin 라이브러리입니다. 서버나 네이티브 라이브러리 없이 동작합니다.
 
 - **문서 그리기**: 슬라이드와 한글 문서는 도형과 줄의 최종 위치가 파일에 저장되어 있어 그 위치를 그대로 읽어 그립니다(HWPX `<hp:lineseg>`, HWP `PARA_LINE_SEG`). 줄 위치를 저장하지 않는 Word 문서, 옛 XML 형식(HWPML) `.hwp`, 다른 프로그램이 줄 위치 없이 저장한 HWPX·HWP(이 라이브러리의 변환 결과 포함)는 직접 줄과 쪽을 나눕니다. `OfficeCanvas.render`로 페이지를 차례로 받거나, `OfficeCanvas.open`으로 한 번 열어 두고 `drawPage`로 화면에 보이는 부분만 원하는 배율로 그립니다.
+- **PDF로 저장**: `OfficeCanvas.toPdf`가 문서를 같은 그리기 코드로 PDF에 씁니다. 글자는 검색·복사되는 글자로, 선과 도형은 벡터로, 그림은 200dpi까지 들어갑니다(Android 8.0 이상).
 - **PDF 변환**: `PdfConverter.convert`가 글자를 글꼴의 인코딩으로 읽고 줄·문단·표(병합된 칸과 테두리 포함)·그림·머리말과 꼬리말을 다시 짜서 DOCX·HWPX·HWP로 씁니다.
 - **Word ↔ 한글 변환**: `DocumentConverter.convert`가 DOCX·HWPX·HWP를 서로 바꿉니다. 문단 모양, 표, 그림, 도형과 수식(그림으로), 머리말·꼬리말과 쪽 번호를 옮기고, 저절로 넘어간 쪽은 이어 쓰고 문서가 나눈 쪽은 나눕니다.
 - **웹**: 같은 변환기가 브라우저에서도 돕니다. [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/)에서 써 볼 수 있고, 파일은 브라우저 밖으로 나가지 않습니다.
