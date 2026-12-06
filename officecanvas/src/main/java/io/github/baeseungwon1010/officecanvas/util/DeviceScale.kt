@@ -21,7 +21,9 @@ internal object DeviceScale {
         canvas.matrix.getValues(v)
         val s = sqrt(abs(v[Matrix.MSCALE_X] * v[Matrix.MSCALE_Y] - v[Matrix.MSKEW_X] * v[Matrix.MSKEW_Y]))
         // A rotation leaves a scale of 0.99999994; a page drawn 1:1 keeps whole pixels.
-        return if (!s.isFinite() || s <= 0f) 1f else if (abs(s - 1f) < 1e-4f) 1f else s
+        val k = if (!s.isFinite() || s <= 0f) 1f else if (abs(s - 1f) < 1e-4f) 1f else s
+        // A PDF page's units are points; its pictures and hairlines are made for print.
+        return if (canvas is PdfCanvas) k * canvas.pxPerPt else k
     }
 
     /** [px] device pixels in canvas units: the thinnest a line may be drawn. */

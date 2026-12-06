@@ -78,6 +78,40 @@ object OfficeCanvas {
         }
     }
 
+    /**
+     * Writes [file] as a PDF to [output]: text that can be searched and copied, vector lines
+     * and shapes, pictures at up to [dpi] dots per inch (see [OfficeDocument.writePdf]). The
+     * PDF is written next to [output] first and moved there when complete. Needs Android 8.0.
+     *
+     * ```
+     * OfficeCanvas.toPdf(context, File(dir, "report.hwp"), File(dir, "report.pdf"))
+     * ```
+     *
+     * @return the number of pages written.
+     * @throws OfficeCanvasException if the file isn't a supported document or is damaged.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun toPdf(
+        context: Context,
+        file: File,
+        output: File,
+        format: DocumentFormat? = null,
+        dpi: Int = OfficeDocument.DEFAULT_PDF_DPI
+    ): Int {
+        val tmp = File(output.absoluteFile.parentFile, output.name + ".part")
+        try {
+            val pages = open(context, file, format, RENDER_CACHE_BYTES).use { doc ->
+                tmp.outputStream().buffered(1 shl 16).use { out -> guarded(file, doc.format) { doc.writePdf(out, dpi) } }
+            }
+            if (output.exists()) output.delete()
+            if (!tmp.renameTo(output)) { tmp.copyTo(output, overwrite = true); tmp.delete() }
+            return pages
+        } finally {
+            tmp.delete()
+        }
+    }
+
     /** Pictures [open] keeps decoded between draws unless asked otherwise: 48 MB. */
     const val DEFAULT_PICTURE_CACHE_BYTES = 48L shl 20
 

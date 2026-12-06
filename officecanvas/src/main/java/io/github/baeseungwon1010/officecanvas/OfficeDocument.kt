@@ -3,7 +3,12 @@ package io.github.baeseungwon1010.officecanvas
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import io.github.baeseungwon1010.officecanvas.util.PageSource
+import android.os.Build
+import io.github.baeseungwon1010.officecanvas.base.ByteSink
+import io.github.baeseungwon1010.officecanvas.pdf.PdfWriter
+import io.github.baeseungwon1010.officecanvas.util.PdfCanvas
 import java.io.Closeable
+import java.io.OutputStream
 
 /**
  * A document parsed and laid out once, whose pages can then be drawn at any size,
@@ -95,10 +100,46 @@ class OfficeDocument internal constructor(
         }
     }
 
+    /**
+     * Writes the document as a PDF to [output] (left open), a page of the PDF for each page
+     * here, each the size it is here. Text stays text that can be searched and copied, set in
+     * the outlines of the fonts that draw it on this device (none of the font files is needed
+     * to show it), and lines and shapes stay vectors; pictures go in at up to [dpi] dots per
+     * inch, and what PDF has no plain way to say (gradients, soft shadows) as a picture of
+     * that part. A damaged shape, picture or table is left out as when drawing.
+     *
+     * Needs Android 8.0 (API 26). Like [drawPage], it does real work: keep it off the main thread.
+     *
+     * @return the number of pages written.
+     * @throws OfficeCanvasException if a page can't be drawn.
+     * @throws UnsupportedOperationException below API 26.
+     */
+    @JvmOverloads
+    fun writePdf(output: OutputStream, dpi: Int = DEFAULT_PDF_DPI): Int {
+        check(!closed) { "$name is closed" }
+        require(dpi in 36..1200) { "dpi must be 36..1200, was $dpi" }
+        if (Build.VERSION.SDK_INT < 26) throw UnsupportedOperationException("writing a PDF needs Android 8.0 (API 26)")
+        val writer = PdfWriter(ByteSink { b, off, len -> output.write(b, off, len) })
+        for (i in 0 until pageCount) {
+            val w = pageWidthPt(i); val h = pageHeightPt(i)
+            val page = writer.page(w.toDouble(), h.toDouble())
+            drawPage(i, PdfCanvas(writer, page, w, h, dpi / 72f))
+            page.end()
+        }
+        writer.finish()
+        output.flush()
+        return pageCount
+    }
+
     /** Page [index] as a bitmap [longSidePx] on its longer side, the same picture [OfficeCanvas.render] gives. */
     internal fun render(index: Int, longSidePx: Int): Bitmap {
         page(index)
         return pages.render(index, longSidePx)
+    }
+
+    companion object {
+        /** Dots per inch of pictures in a PDF unless asked otherwise. */
+        const val DEFAULT_PDF_DPI = 200
     }
 
     /** Releases the open file and the cached pictures. Drawing afterwards throws. */
