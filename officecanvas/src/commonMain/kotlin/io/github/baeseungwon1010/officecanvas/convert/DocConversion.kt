@@ -317,6 +317,9 @@ internal object DocConversion {
         return List(pages.size) { null }
     }
 
+    /** How much of a page's bottom margin a converted page keeps. */
+    private const val BOTTOM_KEPT = 0.85
+
     /** Pages with more parts than this keep their elements' order (ordering is quadratic). */
     private const val MAX_ORDERED_PARTS = 400
     /** How far a part may reach into the one below it and still be above it (overlapping borders). */
@@ -407,8 +410,9 @@ internal object DocConversion {
             val headerTop = header.minOfOrNull { it.yHu }?.let { bodyY + it / 100.0 } ?: 0.0
             val footerBottom = footer.maxOfOrNull { it.yHu + it.extentHu }?.let { h - (bodyY + it / 100.0) } ?: 0.0
             val right = (w - bodyX - bodyW / 100.0).coerceAtLeast(0.0)
-            // Some room at the bottom: the writer's fonts may set the text a little longer.
-            val bottom = ((h - bodyY - bodyH / 100.0) * 0.6).coerceAtLeast(0.0)
+            // A little room at the bottom: the writer's fonts may set the text a little longer. (More room,
+            // where text runs on, fits more on a page than the document did, and pages come out fewer.)
+            val bottom = ((h - bodyY - bodyH / 100.0) * BOTTOM_KEPT).coerceAtLeast(0.0)
             val stacked = floating.indices.sortedBy { floatingAt[it] }.map { floating[it] }
             return ConvPage(w, h, bodyX, right, bodyY, bottom, blocks, stacked, headerParas, headerTop.coerceAtLeast(0.0), footerParas, footerBottom.coerceAtLeast(0.0), restart = restart)
         }
