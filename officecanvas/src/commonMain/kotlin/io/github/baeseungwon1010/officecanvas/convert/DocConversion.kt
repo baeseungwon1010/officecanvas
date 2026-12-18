@@ -320,13 +320,14 @@ internal object DocConversion {
     private val DIGITS = Regex("\\d+")
 
     /** The text of a page's header (or footer), numbers as #, to find the one most pages have. */
-    private fun bandKey(p: HwpxPage, header: Boolean): String = p.elements.filter { e ->
-        if (header) e.yHu + e.extentHu <= 0 else e.yHu + e.extentHu > 0 && p.bodyHeightHu > 0 && e.yHu >= p.bodyHeightHu
-    }.flatMap { pageTexts(listOf(it)) }.joinToString("\n").replace(DIGITS, "#")
+    private fun bandKey(p: HwpxPage, header: Boolean): String = p.elements.filter { e -> if (header) inHeader(e) else inFooter(p, e) }
+        .flatMap { pageTexts(listOf(it)) }.joinToString("\n").replace(DIGITS, "#")
 
-    /** Above or below the page's body: a header's or footer's. */
-    private fun outsideBody(p: HwpxPage, e: HwpxElement): Boolean =
-        e.yHu + e.extentHu <= 0 || p.bodyHeightHu > 0 && e.yHu >= p.bodyHeightHu
+    // A header's or footer's: above or below the page's body, by its middle (a page number centered on an
+    // empty footer area straddles the body's edge).
+    private fun inHeader(e: HwpxElement) = e.yHu + e.extentHu / 2 < 0
+    private fun inFooter(p: HwpxPage, e: HwpxElement) = !inHeader(e) && p.bodyHeightHu > 0 && e.yHu + e.extentHu / 2 >= p.bodyHeightHu
+    private fun outsideBody(p: HwpxPage, e: HwpxElement): Boolean = inHeader(e) || inFooter(p, e)
 
     /** One page put back together. */
     private class PageBuilder(
@@ -352,8 +353,8 @@ internal object DocConversion {
             val bodyW = (if (page.bodyWidthHu > 0) page.bodyWidthHu else
                 page.elements.filterIsInstance<HwpxElement.TextRun>().maxOfOrNull { it.xHu + it.widthHu } ?: (page.widthHu - 2 * page.bodyXHu)).coerceAtLeast(1000)
             val bodyH = if (page.bodyHeightHu > 0) page.bodyHeightHu else page.heightHu - 2 * page.bodyYHu
-            val header = page.elements.filter { it.yHu + it.extentHu <= 0 }
-            val footer = page.elements.filter { it.yHu + it.extentHu > 0 && page.bodyHeightHu > 0 && it.yHu >= page.bodyHeightHu }
+            val header = page.elements.filter { inHeader(it) }
+            val footer = page.elements.filter { inFooter(page, it) }
             val body = page.elements.filter { !outsideBody(page, it) }
             val blocks = blocks(body, bodyW, 0L, 0L, top = true)
             // (A header's and footer's lines from their own top: no space before them.)

@@ -222,4 +222,27 @@ class DocConversionTest {
             }
         }
     }
+
+    @Test
+    fun `a page number on an empty footer area is the footer's`() {
+        // The sample with no room for its footer: its page number sits across the body's bottom edge.
+        val src = File.createTempFile("nofooter", ".hwpx").apply { deleteOnExit() }
+        ZipFile(sample("hwpx_samples/sample.hwpx")).use { zip ->
+            ZipOutputStream(src.outputStream()).use { out ->
+                for (e in zip.entries()) {
+                    out.putNextEntry(ZipEntry(e.name))
+                    val bytes = zip.getInputStream(e).readBytes()
+                    out.write(if (e.name == "Contents/section0.xml") bytes.decodeToString().replace("footer=\"4252\"", "footer=\"0\"").encodeToByteArray() else bytes)
+                    out.closeEntry()
+                }
+            }
+        }
+        ZipFile(convert(src, ConvertFormat.DOCX)).use { zip ->
+            val footers = zip.entries().toList().filter { it.name.startsWith("word/footer") }
+            assertTrue("a footer", footers.isNotEmpty())
+            assertTrue("with the page number", footers.any { zip.getInputStream(it).readBytes().decodeToString().contains("PAGE") })
+            val body = zip.getInputStream(zip.getEntry("word/document.xml")).readBytes().decodeToString()
+            assertTrue("not in the body", !Regex("<w:t[^>]*>- 1 -</w:t>").containsMatchIn(body))
+        }
+    }
 }
