@@ -3,8 +3,8 @@ package io.github.baeseungwon1010.officecanvas.convert
 import io.github.baeseungwon1010.officecanvas.ConvertFormat
 import io.github.baeseungwon1010.officecanvas.base.ByteSink
 import io.github.baeseungwon1010.officecanvas.base.ByteSource
-import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 import io.github.baeseungwon1010.officecanvas.base.Pixels
+import io.github.baeseungwon1010.officecanvas.base.ZipArchive
 import io.github.baeseungwon1010.officecanvas.base.decodeJpeg
 import io.github.baeseungwon1010.officecanvas.base.encodeJpeg
 import io.github.baeseungwon1010.officecanvas.base.rasterize
@@ -26,6 +26,7 @@ import io.github.baeseungwon1010.officecanvas.hwpx.pageTexts
 import io.github.baeseungwon1010.officecanvas.hwpx.rasterizeEquation
 import io.github.baeseungwon1010.officecanvas.hwpx.spanWidthHu
 import io.github.baeseungwon1010.officecanvas.hwpx.widthHu
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 import io.github.baeseungwon1010.officecanvas.metafile.TiffDecoder
 import io.github.baeseungwon1010.officecanvas.ole.Ole2Reader
 import io.github.baeseungwon1010.officecanvas.pdf.PdfImages
@@ -627,6 +628,9 @@ internal object DocConversion {
             if (mark) return Triple(raw, true, 1 to 1)
             pngSize(raw)?.let { return Triple(raw, true, it) }
             jpegSize(raw)?.let { return Triple(raw, false, it) }
+            // A metafile goes over as itself, a WMF with the header that gives its size.
+            if (Metafile.isEmf(raw) || Metafile.isPlaceableWmf(raw)) return Triple(raw, false, 1 to 1)
+            if (Metafile.isRawWmf(raw)) return Metafile.wmfFromRaw(raw)?.let { Triple(it, false, 1 to 1) }
             val bytes = if (raw.size > 4 && (raw[0] == 'I'.code.toByte() || raw[0] == 'M'.code.toByte()) && raw[1] == raw[0]) TiffDecoder.toBmp(raw) ?: return null else raw
             val px = decodeJpeg(bytes, Limits.MAX_PIXELS) ?: return null
             return Triple(PdfImages.png(px), true, px.width to px.height)

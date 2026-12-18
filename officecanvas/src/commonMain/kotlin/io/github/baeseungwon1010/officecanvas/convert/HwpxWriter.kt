@@ -238,10 +238,10 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         // A picture placed again refers to the one stored.
         val name = binNames.getOrPut(img.key) {
             images++
-            val ext = if (img.png) "png" else "jpg"
+            val ext = img.ext
             "image$images".also { n ->
                 stored("BinData/$n.$ext", img.data)
-                imageItems.append("<opf:item id=\"$n\" href=\"BinData/$n.$ext\" media-type=\"image/${if (img.png) "png" else "jpg"}\" isEmbeded=\"1\"/>")
+                imageItems.append("<opf:item id=\"$n\" href=\"BinData/$n.$ext\" media-type=\"image/$ext\" isEmbeded=\"1\"/>")
             }
         }
         val w = hu(img.width); val h = hu(img.height)

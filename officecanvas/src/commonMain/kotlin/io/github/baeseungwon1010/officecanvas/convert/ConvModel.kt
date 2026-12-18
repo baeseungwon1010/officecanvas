@@ -1,8 +1,8 @@
 package io.github.baeseungwon1010.officecanvas.convert
 
-import io.github.baeseungwon1010.officecanvas.base.hex2
-
 import io.github.baeseungwon1010.officecanvas.base.Digest
+import io.github.baeseungwon1010.officecanvas.base.hex2
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 
 /**
  * A document rebuilt from a PDF's pages, for the writers (DOCX, HWPX, HWP):
@@ -125,7 +125,7 @@ internal class ConvTable(
     var repeatedRows: Int = 0
 }
 
-/** A picture: PNG or JPEG data, its size on the page, and where it sits. */
+/** A picture: PNG, JPEG or Windows metafile (EMF, placeable WMF) data, its size on the page, and where it sits. */
 internal class ConvImage(
     val data: ByteArray, val png: Boolean, val pixelWidth: Int, val pixelHeight: Int,
     val width: Double, val height: Double,
@@ -134,6 +134,16 @@ internal class ConvImage(
     /** Floats where it was, taking no room in the flow: text set as a picture, a logo on every page. */
     val floats: Boolean = false
 ) {
+    /** The file extension its data is stored under. */
+    val ext: String by lazy {
+        when {
+            Metafile.isEmf(data) -> "emf"
+            Metafile.isPlaceableWmf(data) -> "wmf"
+            png -> "png"
+            else -> "jpg"
+        }
+    }
+
     /** What the picture is (its kind and a digest of its bytes): one placed many times is stored once. */
     val key: String by lazy {
         val d = Digest.of("SHA-256").digest(data)

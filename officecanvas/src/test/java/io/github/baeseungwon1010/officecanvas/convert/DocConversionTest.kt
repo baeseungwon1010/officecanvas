@@ -5,9 +5,12 @@ import io.github.baeseungwon1010.officecanvas.DocumentConverter
 import io.github.baeseungwon1010.officecanvas.OfficeCanvasException
 import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
 import io.github.baeseungwon1010.officecanvas.base.MappedSource
+import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxPage
 import io.github.baeseungwon1010.officecanvas.hwpx.extentHu
 import io.github.baeseungwon1010.officecanvas.hwpx.pageTexts
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
+import io.github.baeseungwon1010.officecanvas.metafile.WmfTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -17,7 +20,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /**
  * Word and Hangul documents converted into one another, and read back with this library's own
@@ -189,6 +194,31 @@ class DocConversionTest {
                 assertEquals(format.name, "", bands(pages[0]).trim())
                 assertTrue(format.name + ": " + bands(pages[1]), "Default header" in bands(pages[1]) && "Page 10" in bands(pages[1]))
                 assertEquals(format.name, 10, pages[1].pageNumber)
+            }
+        }
+    }
+
+    @Test
+    fun `a Windows metafile goes over as itself`() {
+        // The sample with its one picture swapped for a WMF.
+        val src = File.createTempFile("wmf", ".hwpx").apply { deleteOnExit() }
+        ZipFile(sample("hwpx_samples/sample.hwpx")).use { zip ->
+            ZipOutputStream(src.outputStream()).use { out ->
+                for (e in zip.entries()) {
+                    out.putNextEntry(ZipEntry(e.name))
+                    out.write(if (e.name == "BinData/image1.png") WmfTest.redSquareWmf() else zip.getInputStream(e).readBytes())
+                    out.closeEntry()
+                }
+            }
+        }
+        ZipFile(convert(src, ConvertFormat.DOCX)).use { zip ->
+            val types = zip.getInputStream(zip.getEntry("[Content_Types].xml")).readBytes().decodeToString()
+            assertTrue(types, types.contains("<Default Extension=\"wmf\" ContentType=\"image/x-wmf\"/>"))
+        }
+        for (format in ConvertFormat.entries) {
+            DocConversion.read(MappedSource(convert(src, format))).use { out ->
+                val images = out.doc.pages.flatMap { it.elements }.filterIsInstance<HwpxElement.ImageEl>()
+                assertTrue(format.name, images.any { img -> out.picture(img)?.let { Metafile.isPlaceableWmf(it) } == true })
             }
         }
     }

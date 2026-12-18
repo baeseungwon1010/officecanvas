@@ -298,7 +298,7 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
     private fun picture(r: Records, level: Int, img: ConvImage, floating: Boolean) {
         // A picture placed again refers to the one stored.
         val binId = binIds.getOrPut(img.key) {
-            pictures += (if (img.png) "png" else "jpg") to img.data
+            pictures += img.ext to img.data
             pictures.size
         }
         val w = hu(img.width); val h = hu(img.height)
