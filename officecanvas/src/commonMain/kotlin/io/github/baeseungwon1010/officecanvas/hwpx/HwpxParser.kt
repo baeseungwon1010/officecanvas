@@ -134,6 +134,11 @@ internal object HwpxParser {
         val bodyHeight = geometry.heightHu - geometry.bodyYHu - geometry.bottomHu
         val flow = PageFlow(bodyHeight)
         val decor = DecorTimeline()
+        // The section's first page: numbers starting over (0: going on), and what it hides.
+        secPr?.child(HP, "startNum")?.getAttribute("page")?.toIntOrNull()?.takeIf { it > 0 }?.let { decor.restart(0, it) }
+        secPr?.child(HP, "visibility")?.let { v ->
+            PageHiding(v.getAttribute("hideFirstHeader") == "1", v.getAttribute("hideFirstFooter") == "1", v.getAttribute("hideFirstPageNum") == "1")
+        }?.takeIf { it.header || it.footer || it.pageNumber }?.let { decor.hide(0, it) }
         // Header, footer and page number controls apply from the page their
         // paragraph starts on; hiding applies to that page only.
         // Within one paragraph the first header (footer) for the same pages counts.
@@ -196,7 +201,7 @@ internal object HwpxParser {
             val number = decor.number(index, st.pageNumber).also { st.pageNumber = it }
             geometry to HwpxPage(geometry.widthHu, geometry.heightHu,
                 decor.at(index).elements(number, pg, decor.hidingAt(index)) + elements.map { it.withPageNumber(number) },
-                geometry.bodyXHu, geometry.bodyYHu, geometry.widthHu - geometry.bodyXHu - geometry.rightHu, geometry.heightHu - geometry.bodyYHu - geometry.bottomHu)
+                geometry.bodyXHu, geometry.bodyYHu, geometry.widthHu - geometry.bodyXHu - geometry.rightHu, geometry.heightHu - geometry.bodyYHu - geometry.bottomHu, number)
         }
     }
 

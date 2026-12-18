@@ -613,6 +613,10 @@ internal object HwpParser {
                     "secd" -> {
                         ctrl.child(PAGE_DEF)?.let { geometry = pageGeometry(it.body) }
                         outlineNumbering = ctrl.body.u16(18)
+                        // The section's first page: what it hides (attribute bits 0 header,
+                        // 1 footer, 5 page number), and the number it starts at (0: going on).
+                        ctrl.body.u32(4).let { a -> if (a and 0x23 != 0) decor.hide(0, PageHiding(a and 0x1 != 0, a and 0x2 != 0, a and 0x20 != 0)) }
+                        ctrl.body.u16(20).takeIf { it > 0 }?.let { decor.restart(0, it) }
                     }
                     // Header and footer: a list of paragraphs placed in the header
                     // (footer) area; attribute bits 0-1 say which pages (both, even, odd).
@@ -683,7 +687,7 @@ internal object HwpParser {
             for ((index, elements) in flow?.finish().orEmpty()) {
                 val number = decor.number(index, pageNumber).also { pageNumber = it }
                 pages += HwpxPage(g.widthHu, g.heightHu, decor.at(index).elements(number, pg, decor.hidingAt(index)) + elements.map { it.withPageNumber(number) }, g.bodyXHu, g.bodyYHu,
-                    g.widthHu - g.bodyXHu - g.rightHu, g.heightHu - g.bodyYHu - g.bottomHu - g.footerHu)
+                    g.widthHu - g.bodyXHu - g.rightHu, g.heightHu - g.bodyYHu - g.bottomHu - g.footerHu, number)
             }
         }
 

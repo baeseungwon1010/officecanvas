@@ -31,7 +31,8 @@ internal data class HwpxDoc(
 
 /** Element positions are relative to the body area, as Hangul saves them;
  *  [bodyXHu]/[bodyYHu] is where that area starts on the page, and [bodyWidthHu] x
- *  [bodyHeightHu] its size (0: not known). Headers and footers lie above and below it. */
+ *  [bodyHeightHu] its size (0: not known). Headers and footers lie above and below it.
+ *  [pageNumber] is the page's number as the document counts it (0: not known). */
 internal data class HwpxPage(
     val widthHu: Long,
     val heightHu: Long,
@@ -39,7 +40,8 @@ internal data class HwpxPage(
     val bodyXHu: Long = 0,
     val bodyYHu: Long = 0,
     val bodyWidthHu: Long = 0,
-    val bodyHeightHu: Long = 0
+    val bodyHeightHu: Long = 0,
+    val pageNumber: Int = 0
 )
 
 /** Paragraph alignment. JUSTIFY stretches every line but a paragraph's last;
