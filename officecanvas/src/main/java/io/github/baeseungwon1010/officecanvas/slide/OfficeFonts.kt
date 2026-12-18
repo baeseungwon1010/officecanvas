@@ -62,17 +62,6 @@ internal class OfficeFonts private constructor(private val load: (String) -> Typ
 
         /** Which metric family a deck font maps to; null = not a Latin text face
          *  we have a stand-in for (symbol fonts, script faces), left to the system. */
-        fun kindFor(family: String?): Kind? {
-            val f = family?.lowercase()?.trim() ?: return Kind.SANS
-            return when {
-                listOf("courier", "consolas", "lucida console", "mono", "fixedsys", "terminal").any { it in f } -> Kind.MONO
-                "calibri" in f -> Kind.CALIBRI
-                listOf("times", "georgia", "garamond", "cambria", "book antiqua", "palatino", "century schoolbook").any { it in f } -> Kind.SERIF
-                f == "serif" -> Kind.SERIF
-                listOf("symbol", "wingdings", "webdings", "dingbats", "sorts", "comic", "script", "brush").any { it in f } -> null
-                listOf("batang", "바탕", "myeongjo", "명조", "mincho", "gulim", "굴림", "dotum", "돋움", "malgun", "맑은", "gothic", "고딕", "nanum", "나눔").any { it in f } -> null
-                else -> Kind.SANS
-            }
-        }
+        fun kindFor(family: String?): Kind? = io.github.baeseungwon1010.officecanvas.draw.OfficeFace.of(family)?.let { Kind.valueOf(it.name) }
     }
 }
