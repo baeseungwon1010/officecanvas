@@ -195,7 +195,7 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
         if (p.tabs.isNotEmpty() || p.rightTabs.isNotEmpty()) {
             body.append("<w:tabs>")
             for ((t, right) in (p.tabs.map { it to false } + p.rightTabs.map { it to true }).sortedBy { it.first }.take(30))
-                body.append("<w:tab w:val=\"${if (right) "right" else "left"}\" w:pos=\"${tw(t)}\"/>")
+                body.append("<w:tab w:val=\"${if (right) "right" else "left"}\"${if (right) p.leader?.let { " w:leader=\"${DOCX_LEADERS[it] ?: "dot"}\"" }.orEmpty() else ""} w:pos=\"${tw(t)}\"/>")
             body.append("</w:tabs>")
         }
         // Right to left: the indents and the alignment go by start (the right) and end.
@@ -373,6 +373,8 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
     }
 
     companion object {
+        /** A tab leader's name in Word. */
+        val DOCX_LEADERS = mapOf('.' to "dot", '·' to "middleDot", '-' to "hyphen", '_' to "underscore")
         /** An empty cell's paragraph, taking no height of its own (the row has its height; a default 10 pt line grew rows set smaller). */
         const val EMPTY_CELL = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/><w:rPr><w:sz w:val=\"2\"/></w:rPr></w:pPr></w:p>"
         /** Stand-ins in section properties until the header and footer are known. */

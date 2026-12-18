@@ -403,7 +403,8 @@ internal object HwpParser {
                     (0 until n).mapNotNull { k ->
                         val o = 8 + 8 * k
                         val pos = r.body.u32(o).toLong().takeIf { it in 1..1_000_000 } ?: return@mapNotNull null
-                        TextFlow.TabStop(pos, when (r.body.u8(o + 4)) { 1 -> ParaAlign.RIGHT; 2 -> ParaAlign.CENTER; else -> ParaAlign.LEFT })
+                        TextFlow.TabStop(pos, when (r.body.u8(o + 4)) { 1 -> ParaAlign.RIGHT; 2 -> ParaAlign.CENTER; else -> ParaAlign.LEFT },
+                            when (r.body.u8(o + 5)) { 0 -> null; 1 -> '_'; 2 -> '-'; else -> '.' })
                     }
                 }
                 // PARA_SHAPE: attributes, left and right margins, indent, spacing before

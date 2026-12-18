@@ -243,7 +243,7 @@ internal object PdfLayout {
             }
             runs += if (last == 0) r else r.copyText(r.text.substring(last))
         }
-        return ConvParagraph(runs.filter { it.text.isNotEmpty() }, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl)
+        return ConvParagraph(runs.filter { it.text.isNotEmpty() }, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl, leader = p.leader)
     }
 
     /** Filled rectangles outside the tables, which may lie behind paragraphs. */

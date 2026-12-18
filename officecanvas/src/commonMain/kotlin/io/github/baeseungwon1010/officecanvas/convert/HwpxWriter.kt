@@ -161,15 +161,16 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         // The PDF's line pitch, fixed (a one-line paragraph without one: about single spacing, not Hangul's default 160 %).
         val spacing = p.lineHeight?.let { "FIXED:" + hu(it.coerceIn(size * 0.8, size * 6)) } ?: "PERCENT:130"
         val left = hu(p.leftIndent); val right = hu(p.rightIndent); val indent = hu(p.firstLine); val prev = hu(p.spaceBefore)
-        val tab = tabPr(p.tabs, p.rightTabs)
+        val tab = tabPr(p.tabs, p.rightTabs, p.leader)
         val fill = p.shading?.let { borderFill(null, null, null, null, it) } ?: 2
         val key = "$align|$left|$right|$indent|$prev|$spacing|$tab|$fill"
         return paraPrs.getOrPut(key) { paraPrs.size }
     }
 
     /** Stops as "pos" (left) or "pos:R" (right), in order. */
-    private fun tabPr(stops: List<Double>, right: List<Double> = emptyList()): Int =
-        tabPrs.getOrPut((stops.map { hu(it) to "" } + right.map { hu(it) to ":R" }).sortedBy { it.first }.joinToString(",") { "${it.first}${it.second}" }) { tabPrs.size }
+    /** A set of tab stops' id; [leader] fills the space up to the right ones. */
+    private fun tabPr(stops: List<Double>, right: List<Double> = emptyList(), leader: Char? = null): Int =
+        tabPrs.getOrPut((stops.map { hu(it) to "" } + right.map { hu(it) to ":R" + (leader ?: "") }).sortedBy { it.first }.joinToString(",") { "${it.first}${it.second}" }) { tabPrs.size }
 
     private fun charPr(r: ConvRun): Int {
         val f = font(r.font)
@@ -300,7 +301,7 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
 
     private fun headerFooter(kind: String, paras: List<ConvParagraph>, width: Long, height: Long): String {
         val sb = StringBuilder()
-        for (p in paras) paragraph(ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl), into = sb)
+        for (p in paras) paragraph(ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl, leader = p.leader), into = sb)
         return "<hp:ctrl><hp:$kind id=\"${objectId++}\" applyPageType=\"BOTH\"><hp:subList id=\"\" textDirection=\"HORIZONTAL\" lineWrap=\"BREAK\" vertAlign=\"${if (kind == "header") "TOP" else "BOTTOM"}\" linkListIDRef=\"0\" linkListNextIDRef=\"0\" textWidth=\"$width\" textHeight=\"$height\" hasTextRef=\"0\" hasNumRef=\"0\">$sb</hp:subList></hp:$kind></hp:ctrl>"
     }
 
@@ -350,7 +351,11 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         for ((key, id) in tabPrs) {
             if (key.isEmpty()) { sb.append("<hh:tabPr id=\"$id\" autoTabLeft=\"0\" autoTabRight=\"0\"/>"); continue }
             sb.append("<hh:tabPr id=\"$id\" autoTabLeft=\"0\" autoTabRight=\"0\">")
-            for (stop in key.split(',')) sb.append("<hh:tabItem pos=\"${stop.removeSuffix(":R")}\" type=\"${if (stop.endsWith(":R")) "RIGHT" else "LEFT"}\" leader=\"NONE\"/>")
+            for (stop in key.split(',')) {
+                val (pos, kind) = stop.split(':').let { it[0] to it.getOrElse(1) { "" } }
+                val leader = kind.drop(1).firstOrNull()?.let { HWP_LEADERS[it] }
+                sb.append("<hh:tabItem pos=\"$pos\" type=\"${if (kind.startsWith("R")) "RIGHT" else "LEFT"}\" leader=\"${leader?.first ?: "NONE"}\"/>")
+            }
             sb.append("</hh:tabPr>")
         }
         sb.append("</hh:tabProperties><hh:numberings itemCnt=\"0\"/>")
@@ -383,6 +388,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
     private fun stored(name: String, data: ByteArray, compress: Boolean = true) = zip.add(name, data, compress)
 
     companion object {
+        /** A tab leader's name in HWPX and its number in HWP (the line kinds: 1 solid, 2 dashes, 3 dots). */
+        val HWP_LEADERS = mapOf('.' to ("DOT" to 3), '·' to ("DOT" to 3), '-' to ("DASH" to 2), '_' to ("SOLID" to 1))
         /** Letter spacing as Hangul gives it: percent of the size, -50 to 50. */
         fun spacingPercent(r: ConvRun) = if (r.size <= 0) 0 else roundHalfUp(r.spacing / r.size * 100).toInt().coerceIn(-50, 50)
 

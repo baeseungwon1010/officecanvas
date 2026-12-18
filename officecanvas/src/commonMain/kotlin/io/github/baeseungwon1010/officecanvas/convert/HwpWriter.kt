@@ -234,7 +234,7 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
         list.u32(bodyWidth().toInt()); list.u32(hu(maxOf(if (kind == "head") (section?.marginTop ?: 0.0) - headerTop else (section?.marginBottom ?: 0.0) - footerBottom, 10.0)).toInt())
         list.u8(0); list.u8(0); list.zeros(16)
         r.add(LIST_HEADER, level + 1, list.bytes())
-        for (p in paras) paragraph(r, level + 1, ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl))
+        for (p in paras) paragraph(r, level + 1, ConvParagraph(p.runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, 0.0, p.lineHeight, null, p.tabs, rightTabs = p.rightTabs, rtl = p.rtl, leader = p.leader))
     }
 
     private fun autoNumber(r: Records, level: Int) {
@@ -337,13 +337,14 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
         val size = p.textSize
         val percent = p.lineHeight?.let { (it / size * 100).roundToLong().coerceIn(80, 400) } ?: 130
         val fill = p.shading?.let { borderFill(null, null, null, null, it) } ?: 1
-        val key = "$align|${hu(p.leftIndent)}|${hu(p.rightIndent)}|${hu(p.firstLine)}|${hu(p.spaceBefore)}|$percent|${tabDef(p.tabs, p.rightTabs)}|$fill"
+        val key = "$align|${hu(p.leftIndent)}|${hu(p.rightIndent)}|${hu(p.firstLine)}|${hu(p.spaceBefore)}|$percent|${tabDef(p.tabs, p.rightTabs, p.leader)}|$fill"
         return paraShapes.getOrPut(key) { paraShapes.size }
     }
 
     /** Stops as "pos" (left) or "pos:R" (right), in order. */
-    private fun tabDef(stops: List<Double>, right: List<Double> = emptyList()): Int =
-        tabDefs.getOrPut((stops.map { hu(it) to "" } + right.map { hu(it) to ":R" }).sortedBy { it.first }.joinToString(",") { "${it.first}${it.second}" }) { tabDefs.size }
+    /** A set of tab stops' id; [leader] fills the space up to the right ones. */
+    private fun tabDef(stops: List<Double>, right: List<Double> = emptyList(), leader: Char? = null): Int =
+        tabDefs.getOrPut((stops.map { hu(it) to "" } + right.map { hu(it) to ":R" + (leader ?: "") }).sortedBy { it.first }.joinToString(",") { "${it.first}${it.second}" }) { tabDefs.size }
 
     /** A border/fill's id (1-based, as Hangul refers to them). */
     private fun borderFill(top: ConvBorder?, bottom: ConvBorder?, left: ConvBorder?, right: ConvBorder?, fill: Int?): Int {
@@ -405,7 +406,11 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
             val stops = if (key.isEmpty()) emptyList() else key.split(',')
             b.u32(0); b.u32(stops.size)
             // Position, kind (0 left, 1 right), fill, padding.
-            for (s in stops) { b.u32(s.removeSuffix(":R").toInt()); b.u8(if (s.endsWith(":R")) 1 else 0); b.u8(0); b.u16(0) }
+            for (s in stops) {
+                val (pos, kind) = s.split(':').let { it[0] to it.getOrElse(1) { "" } }
+                b.u32(pos.toInt()); b.u8(if (kind.startsWith("R")) 1 else 0)
+                b.u8(kind.drop(1).firstOrNull()?.let { HwpxWriter.HWP_LEADERS[it]?.second } ?: 0); b.u16(0)
+            }
             r.add(TAB_DEF, 1, b.bytes())
         }
         for (key in paraShapes.keys) {

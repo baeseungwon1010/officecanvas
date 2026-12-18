@@ -891,7 +891,8 @@ internal object HwpxParser {
             val (items, scale) = hwpUnits(tp, "tabItem")
             tp.getAttribute("id") to items.mapNotNull { t ->
                 val pos = t.longOrNull("pos")?.div(scale)?.takeIf { it in 1..1_000_000 } ?: return@mapNotNull null
-                TextFlow.TabStop(pos, when (t.getAttribute("type")) { "RIGHT" -> ParaAlign.RIGHT; "CENTER" -> ParaAlign.CENTER; else -> ParaAlign.LEFT })
+                TextFlow.TabStop(pos, when (t.getAttribute("type")) { "RIGHT" -> ParaAlign.RIGHT; "CENTER" -> ParaAlign.CENTER; else -> ParaAlign.LEFT },
+                    when (t.getAttribute("leader")) { "", "NONE" -> null; "SOLID", "DOUBLE_SLIM" -> '_'; "DASH", "LONG_DASH" -> '-'; else -> '.' })
             }
         }
         val shapes = HashMap<String, TextFlow.ParaShape>()

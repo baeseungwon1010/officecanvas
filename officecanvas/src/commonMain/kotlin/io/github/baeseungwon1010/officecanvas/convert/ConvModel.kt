@@ -58,7 +58,9 @@ internal class ConvParagraph(
      * Read right to left (Arabic, Hebrew): [align], the indents and the tab stops then go by its
      * start and end, the right and the left, as a word processor takes them in such a paragraph.
      */
-    val rtl: Boolean = false
+    val rtl: Boolean = false,
+    /** What fills the space up to a right tab stop (a table of contents' dots); null: nothing. */
+    val leader: Char? = null
 ) : ConvBlock() {
     val text: String get() = runs.joinToString("") { it.text }
 
@@ -72,7 +74,7 @@ internal class ConvParagraph(
     val textSize: Double get() = runs.filter { it.text.isNotBlank() }.groupBy { it.size }.maxByOrNull { (_, rs) -> rs.sumOf { it.text.length } }?.key
         ?: runs.maxOfOrNull { it.size } ?: 10.0
 
-    fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs, rtl).also { it.runsOn = runsOn; it.pageBreaks = pageBreaks }
+    fun withSpaceBefore(v: Double) = ConvParagraph(runs, align, leftIndent, rightIndent, firstLine, v, lineHeight, image, tabs, shading, rightTabs, rtl, leader).also { it.runsOn = runsOn; it.pageBreaks = pageBreaks }
 }
 
 internal class ConvRun(

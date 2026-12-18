@@ -209,7 +209,7 @@ internal object DocConversion {
         val b = next.blocks.firstOrNull() as? ConvParagraph ?: return null
         if (!a.runsOn || a.image != null || b.image != null) return null
         val joined = ConvParagraph(a.runs + b.runs, a.align, a.leftIndent, a.rightIndent, a.firstLine, a.spaceBefore, a.lineHeight ?: b.lineHeight,
-            null, (a.tabs + b.tabs).distinct().sorted(), a.shading, a.rightTabs, a.rtl).also {
+            null, (a.tabs + b.tabs).distinct().sorted(), a.shading, a.rightTabs, a.rtl, a.leader ?: b.leader).also {
             it.runsOn = b.runsOn
             // (No page break in it: the text runs on as the word processor lays it out.)
             it.pageBreaks = a.pageBreaks + b.pageBreaks.map { k -> k + a.runs.size }
@@ -431,7 +431,7 @@ internal object DocConversion {
                 runs += ConvRun(n, r.font, r.size, r.bold, r.italic, r.underline, r.color, r.script, "PAGE", r.spacing, r.scale)
                 if (m.range.last + 1 < r.text.length) runs += r.copy(r.text.substring(m.range.last + 1))
             }
-            return ConvParagraph(runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, p.spaceBefore, p.lineHeight, p.image, p.tabs, p.shading, p.rightTabs, p.rtl)
+            return ConvParagraph(runs, p.align, p.leftIndent, p.rightIndent, p.firstLine, p.spaceBefore, p.lineHeight, p.image, p.tabs, p.shading, p.rightTabs, p.rtl, p.leader)
         }
 
         /**
@@ -515,6 +515,7 @@ internal object DocConversion {
             val runs = ArrayList<ConvRun>()
             val tabs = ArrayList<Double>()
             val rightTabs = ArrayList<Double>()
+            var leader: Char? = null
             fun add(r: ConvRun) {
                 val last = runs.lastOrNull()
                 if (last != null && sameStyle(last, r)) runs[runs.size - 1] = last.copy(last.text + r.text) else runs += r
@@ -537,6 +538,7 @@ internal object DocConversion {
                         val rest = if (k == lastTab && first.align != ParaAlign.CENTER && first.align != ParaAlign.RIGHT) l.spans.drop(k + 1).sumOf { (it.tabHu ?: it.inline?.widthHu)?.toDouble() ?: spanWidthHu(it).toDouble() } else -1.0
                         if (rest > 0 && kotlin.math.abs(x + rest - end) < 300) {
                             if (rightTabs.size < 5 && rightTabs.none { kotlin.math.abs(it - end / 100.0) < 0.5 }) rightTabs += end / 100.0
+                            if (s.leader != null) leader = s.leader
                         } else if (tabs.size < 20 && tabs.none { kotlin.math.abs(it - x / 100.0) < 0.5 }) tabs += (x / 100.0)
                     } else if (s.text.isNotEmpty()) x += spanWidthHu(s)
                     run(s)?.let { add(it) }
@@ -560,7 +562,8 @@ internal object DocConversion {
             return ConvParagraph(
                 runs, align, leftIndent = left / 100.0, rightIndent = right.coerceAtLeast(0) / 100.0,
                 firstLine = (first.xHu - left) / 100.0, spaceBefore = space / 100.0,
-                lineHeight = pitch ?: (first.heightHu * pitchRatio / 100).coerceAtLeast(size), tabs = tabs.sorted(), rightTabs = rightTabs
+                lineHeight = pitch ?: (first.heightHu * pitchRatio / 100).coerceAtLeast(size), tabs = tabs.sorted(), rightTabs = rightTabs,
+                leader = leader
             ).also { p ->
                 val l = lines.last()
                 p.at = doubleArrayOf(bodyX + (ox + left) / 100.0, bodyY + (oy + first.yHu) / 100.0, bodyX + (ox + width - right.coerceAtLeast(0)) / 100.0, bodyY + (oy + l.yHu + l.heightHu) / 100.0)
