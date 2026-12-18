@@ -811,7 +811,7 @@ internal object PdfLayout {
                     if (w.isEmpty()) size else w.first().x + w.first().width - w.last().x
                 }
                 val shortPrev = if (rtl) prev.first().x0 - colLeft > rtlWord + size * 0.6 && prev.first().x0 > blockLeft + size * 0.5 || prev.first().x0 > blockLeft + size * 4
-                    else wrapRight - prev.last().x1 > firstWord + size * 0.6 && (prev.last().x1 < blockRight - size * 0.5 || unwrapped && prev.last().text.trimEnd().lastOrNull()?.let { it in STATEMENT_END } == true) ||
+                    else wrapRight - prev.last().x1 > firstWord + size * 0.6 && (prev.last().x1 < blockRight - size * 0.5 || unwrapped && (prev.last().text.trimEnd().lastOrNull()?.let { it in STATEMENT_END } == true || mathy(prev) || mathy(row))) ||
                     prev.last().x1 < blockRight - size * 4
                 // A list item's next line starts under its text, past the label: still the item.
                 val hangs = !rtl && textAfterLabel(prev)?.let { abs(first.x0 - it) <= size * 0.6 } == true
@@ -975,6 +975,13 @@ internal object PdfLayout {
         val out = row.mapNotNull { l -> l.chars.filter { it in kept }.takeIf { it.isNotEmpty() }?.let { Line(it, l.baseline) } }.toMutableList()
         out += Line(chars.subList(numStart, end), row.last().baseline)
         return out to (if (first.text.first() in "·∙") '·' else '.')
+    }
+
+    /** A line that is a formula, or mostly one (three words at most beside it): one line of a derivation
+     *  is set on a line of its own. (Prose with a sign in it goes on.) */
+    private fun mathy(row: List<Line>): Boolean {
+        val text = row.joinToString(" ") { it.text }
+        return text.any { it in MATH_SIGNS } && text.split(' ').count { w -> w.count { it.isLetter() } >= 3 } <= 3
     }
 
     private fun rowRtl(row: List<Line>) = PdfScripts.mostlyRtl(row.joinToString("") { it.text })
@@ -1293,7 +1300,9 @@ internal object PdfLayout {
     }
 
     /** What a line of prose or of code may end with where it ends by itself (Korean sentences end in 다, without a stop in lists). */
-    /** The characters a table of contents' leader is made of. */
+    /** Signs a formula is set with (not a hyphen or a slash: prose has those). */
+private const val MATH_SIGNS = "=≤≥≠≈→⇒∫∑∏√±∂∞"
+/** The characters a table of contents' leader is made of. */
 private const val LEADER_DOTS = ".·․‥…∙"
 private val ROMAN = Regex("[ivxlcdmIVXLCDM]{1,7}")
 private const val STATEMENT_END = ".;:!?{}()[]<>/。！？．다"

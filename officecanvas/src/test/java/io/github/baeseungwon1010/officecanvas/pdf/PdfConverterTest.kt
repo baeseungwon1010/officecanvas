@@ -278,6 +278,21 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `lines of a derivation are lines of their own, prose with a sign in it goes on`() {
+        val text = StringBuilder("BT /F1 10 Tf\n")
+        fun line(y: Int, s: String) = text.append("1 0 0 1 72 $y Tm ($s) Tj\n")
+        line(700, "Intersection: x = 2x + 3, x = 3"); line(688, "A = (2x + 3 - x) dx"); line(676, "= 9 + 9 - 9")
+        line(640, "The set R = {R1, R2} holds the resources"); line(628, "of every kind the system has to give out")
+        text.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val paras = Regex("<w:p>.*?</w:p>").findAll(xml).map { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p.value).joinToString("") { it.groupValues[1] }.trim() }.toList()
+        for (l in listOf("Intersection: x = 2x + 3, x = 3", "A = (2x + 3 - x) dx", "= 9 + 9 - 9")) assertTrue(paras.toString(), l in paras)
+        assertTrue(paras.toString(), "The set R = {R1, R2} holds the resources of every kind the system has to give out" in paras)
+    }
+
+    @Test
     fun `text in a shaded box wraps at the box's edge`() {
         // Ending short of the page's text but at the box's edge, the first line runs on.
         val text = "0.9 g 60 676 280 40 re f 0 g BT /F1 10 Tf " +
