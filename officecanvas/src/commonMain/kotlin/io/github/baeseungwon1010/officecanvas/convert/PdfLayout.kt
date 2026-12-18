@@ -740,9 +740,9 @@ internal object PdfLayout {
         return chars.getOrNull(i)?.x
     }
 
-    private val LABEL = Regex("([•●○◦▪■□◆◇▶▷►‣⁃∙·\\-–—※✓✔➢➤]|\\(?\\d{1,3}[.)]|\\(?[a-zA-Z가-힣][.)]|[①-⑳]|[ⅰ-ⅹⅠ-Ⅹ][.)]?)")
+    private val LABEL = Regex("([•●○◦▪■□◆◇▶▷►‣⁃∙·\\-–—※✓✔➢➤]|\\(?\\d{1,3}[.)]|\\(?[a-zA-Z가-힣ㄱ-ㅎ][.)]|[①-⑳]|[ⅰ-ⅹⅠ-Ⅹ][.)]?)")
 
-    private val BULLET = Regex("^\\s*([•●○◦▪■□◆◇▶▷►‣⁃∙·\\-–—※✓✔➢➤]|\\(?\\d{1,3}[.)]|\\(?[a-zA-Z가-힣][.)]|[①-⑳]|[ⅰ-ⅹⅠ-Ⅹ][.)]?)\\s")
+    private val BULLET = Regex("^\\s*([•●○◦▪■□◆◇▶▷►‣⁃∙·\\-–—※✓✔➢➤]|\\(?\\d{1,3}[.)]|\\(?[a-zA-Z가-힣ㄱ-ㅎ][.)]|[①-⑳]|[ⅰ-ⅹⅠ-Ⅹ][.)]?)\\s")
 
     /**
      * A block's lines into paragraphs, each with the vertical range it covers.
@@ -767,6 +767,10 @@ internal object PdfLayout {
         val blockRight = rows.maxOf { r -> r.last().x1 }
         val pitches = rows.zipWithNext { a, b -> b.first().baseline - a.first().baseline }.filter { it > 0 }
         val typicalPitch = pitches.sorted().getOrNull(pitches.size / 2)
+        // No line comes near the right edge the text could have run to: the widest line is no measure,
+        // and a line ending a sentence or a statement there (a listing's) ended where it was ended. (Text
+        // in a box drawn without lines wraps at its unseen edge: those lines run on.)
+        val unwrapped = rows.all { r -> wrapRight - r.last().x1 > r.last().size * 6 }
         val groups = ArrayList<MutableList<MutableList<Line>>>()
         for ((i, row) in rows.withIndex()) {
             val g = groups.lastOrNull()
@@ -800,7 +804,7 @@ internal object PdfLayout {
                     if (w.isEmpty()) size else w.first().x + w.first().width - w.last().x
                 }
                 val shortPrev = if (rtl) prev.first().x0 - colLeft > rtlWord + size * 0.6 && prev.first().x0 > blockLeft + size * 0.5 || prev.first().x0 > blockLeft + size * 4
-                    else wrapRight - prev.last().x1 > firstWord + size * 0.6 && prev.last().x1 < blockRight - size * 0.5 ||
+                    else wrapRight - prev.last().x1 > firstWord + size * 0.6 && (prev.last().x1 < blockRight - size * 0.5 || unwrapped && prev.last().text.trimEnd().lastOrNull()?.let { it in STATEMENT_END } == true) ||
                     prev.last().x1 < blockRight - size * 4
                 // A list item's next line starts under its text, past the label: still the item.
                 val hangs = !rtl && textAfterLabel(prev)?.let { abs(first.x0 - it) <= size * 0.6 } == true
@@ -1235,6 +1239,9 @@ internal object PdfLayout {
         }
         return out to tol
     }
+
+    /** What a line of prose or of code may end with where it ends by itself (Korean sentences end in 다, without a stop in lists). */
+    private const val STATEMENT_END = ".;:!?{}()[]<>/。！？．다"
 
     /** Most space between the boxes of a table drawn a box a cell. */
     private const val CELL_SPACING = 4.0

@@ -244,6 +244,23 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `short lines ending statements are lines of their own, short lines going on are one paragraph`() {
+        // Code set in a proportional font, its lines nowhere near the right margin: each line is
+        // its own. Lines of a box drawn without lines, ending mid-sentence, run on.
+        val text = StringBuilder("BT /F1 10 Tf\n")
+        fun line(y: Int, s: String) = text.append("1 0 0 1 72 $y Tm ($s) Tj\n")
+        line(700, "import java.net.*;"); line(688, "import java.io.*;"); line(676, "worker.start();")
+        line(600, "The adapter you need for your device,"); line(588, "bring it yourself to the hall")
+        text.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val paras = Regex("<w:p>.*?</w:p>").findAll(xml).map { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p.value).joinToString("") { it.groupValues[1] }.trim() }.toList()
+        for (l in listOf("import java.net.*;", "import java.io.*;", "worker.start();")) assertTrue(paras.toString(), l in paras)
+        assertTrue(paras.toString(), paras.any { "device, bring" in it })
+    }
+
+    @Test
     fun `two ruled tables one over the other, their rules down a little apart, keep their own columns`() {
         // The tables' rules down lie less than a point apart, the lower table's first: they
         // aren't one rule (the upper table's would be taken by the lower one's and its cells joined).
