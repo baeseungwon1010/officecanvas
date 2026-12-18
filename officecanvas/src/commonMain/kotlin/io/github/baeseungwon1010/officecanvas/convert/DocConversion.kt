@@ -378,6 +378,12 @@ internal object DocConversion {
         val restart: Int?,
     ) {
         val floating = ArrayList<ConvImage>()
+        // Floating pictures go over one another as the page drew them (in its elements' order), not in
+        // reading order: the place in that order of the element each came from.
+        private val drawn = HashMap<Long, Int>().apply { page.elements.forEachIndexed { i, e -> put(e.serial, i) } }
+        private var drawnAt = -1
+        private val floatingAt = ArrayList<Int>()
+        private fun float(img: ConvImage) { floating += img; floatingAt += drawnAt }
         val bodyX = page.bodyXHu / 100.0
         val bodyY = page.bodyYHu / 100.0
 
@@ -395,6 +401,7 @@ internal object DocConversion {
                 val top = els.minOfOrNull { it.yHu } ?: return emptyList()
                 return blocks(els.map { it.at(it.xHu, it.yHu - top) }, bodyW, 0L, top, top = false).filterIsInstance<ConvParagraph>().map { withPageField(it) }
             }
+            drawnAt = -1
             val headerParas = if (keepHeader) band(header) else emptyList()
             val footerParas = if (keepFooter) band(footer) else emptyList()
             val headerTop = header.minOfOrNull { it.yHu }?.let { bodyY + it / 100.0 } ?: 0.0
@@ -402,7 +409,8 @@ internal object DocConversion {
             val right = (w - bodyX - bodyW / 100.0).coerceAtLeast(0.0)
             // Some room at the bottom: the writer's fonts may set the text a little longer.
             val bottom = ((h - bodyY - bodyH / 100.0) * 0.6).coerceAtLeast(0.0)
-            return ConvPage(w, h, bodyX, right, bodyY, bottom, blocks, floating, headerParas, headerTop.coerceAtLeast(0.0), footerParas, footerBottom.coerceAtLeast(0.0), restart = restart)
+            val stacked = floating.indices.sortedBy { floatingAt[it] }.map { floating[it] }
+            return ConvPage(w, h, bodyX, right, bodyY, bottom, blocks, stacked, headerParas, headerTop.coerceAtLeast(0.0), footerParas, footerBottom.coerceAtLeast(0.0), restart = restart)
         }
 
         /** The page's number in [p]'s text as a PAGE field. */
@@ -442,6 +450,7 @@ internal object DocConversion {
                 lines.clear()
             }
             for (e in els) {
+                if (top) drawnAt = drawn[e.serial] ?: drawnAt
                 when (e) {
                     is HwpxElement.TextRun -> {
                         // (A line above the one before starts afresh: another column, a box's own text.)
@@ -460,7 +469,7 @@ internal object DocConversion {
                         // In the flow unless text runs beside it; then it floats where it was.
                         val beside = textRows.any { (a, b) -> a < e.yHu + e.extentHu && b > e.yHu }
                         val img = picture(e, ox, oy, floats = beside) ?: continue
-                        if (beside) floating += img
+                        if (beside) float(img)
                         else {
                             val space = bottom?.let { (e.yHu - it).coerceAtLeast(0) } ?: e.yHu.coerceAtLeast(0)
                             val center = kotlin.math.abs((e.xHu + e.widthHu / 2) - width / 2) < width / 20
@@ -475,14 +484,14 @@ internal object DocConversion {
                         // A text box's text goes in the flow where the box is; a shape floats where it was, drawn as a picture.
                         if (e.content.isNotEmpty()) {
                             // A text box's frame behind its text.
-                            if (e.content.any { it is HwpxElement.TextRun }) drawing(e, ox, oy)?.let { floating += it }
+                            if (e.content.any { it is HwpxElement.TextRun }) drawing(e, ox, oy)?.let { float(it) }
                             // (Its lines where they lie in this box: the box's place sets their indents and the space before them.)
                             out += blocks(e.content.map { it.at(it.xHu + e.xHu, it.yHu + e.yHu) }, width, ox, oy, top = false, after = bottom)
                             // (What follows is spaced from where its text ends: the box's empty part comes off the flow,
                             // and a group of shapes, floating, takes none of it.)
                             val text = e.content.filter { it !is HwpxElement.Drawing }
                             if (text.isNotEmpty()) bottom = maxOf(bottom ?: 0L, e.yHu + text.maxOf { it.yHu + it.extentHu })
-                        } else drawing(e, ox, oy)?.let { floating += it }
+                        } else drawing(e, ox, oy)?.let { float(it) }
                     }
                 }
             }
