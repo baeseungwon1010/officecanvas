@@ -25,7 +25,8 @@ internal object WebText : GlyphSource {
         null -> if (style.serif) "serif" else "sans-serif"
     }
 
-    private fun font(style: TextStyle, px: Int): String =
+    /** The CSS font [style] is set in at [px] pixels. */
+    fun font(style: TextStyle, px: Int = PX): String =
         (if (style.italic) "italic " else "") + (if (style.bold) "bold " else "") + "${px}px " + family(style)
 
     /** Widths at [PX] by font and text: laying a document out measures the same words again and again. */
