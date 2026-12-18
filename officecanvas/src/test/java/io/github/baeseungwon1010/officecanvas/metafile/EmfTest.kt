@@ -3,7 +3,7 @@ package io.github.baeseungwon1010.officecanvas.metafile
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.RectF
+import io.github.baeseungwon1010.officecanvas.util.CanvasGfx
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,7 +16,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class EmfRendererTest {
+class EmfTest {
 
     @Test
     fun `draws the red square on the left and the blue ellipse on the right`() {
@@ -24,7 +24,7 @@ class EmfRendererTest {
         val bitmap = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
-        EmfRenderer.draw(canvas, emf, RectF(0f, 0f, 400f, 200f))
+        Metafile.drawEmf(CanvasGfx(canvas, null), emf, 0f, 0f, 400f, 200f)
 
         fun isRed(c: Int) = Color.red(c) > 200 && Color.green(c) < 60 && Color.blue(c) < 60
         fun isBlue(c: Int) = Color.blue(c) > 200 && Color.red(c) < 60 && Color.green(c) < 60
@@ -39,7 +39,7 @@ class EmfRendererTest {
     @Test
     fun `garbage input draws nothing and does not throw`() {
         val bitmap = Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888)
-        EmfRenderer.draw(Canvas(bitmap), ByteArray(200) { it.toByte() }, RectF(0f, 0f, 50f, 50f))
-        EmfRenderer.draw(Canvas(bitmap), ByteArray(3), RectF(0f, 0f, 50f, 50f))
+        Metafile.drawEmf(CanvasGfx(Canvas(bitmap), null), ByteArray(200) { it.toByte() }, 0f, 0f, 50f, 50f)
+        Metafile.drawEmf(CanvasGfx(Canvas(bitmap), null), ByteArray(3), 0f, 0f, 50f, 50f)
     }
 }

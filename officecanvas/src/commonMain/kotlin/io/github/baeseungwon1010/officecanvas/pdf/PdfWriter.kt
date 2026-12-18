@@ -45,6 +45,9 @@ internal class PdfWriter(private val out: ByteSink) {
         fun close()
     }
 
+    /** A page's graphics state as saved: fill color, opacity, line ends and dashes. */
+    private class PageState(val color: Long, val alpha: Int, val roundCap: Boolean, val dashes: String)
+
     private class Type3Font(val obj: Int, val name: String) {
         val procs = ArrayList<Int>()
         val widths = ArrayList<Double>()
@@ -265,19 +268,22 @@ internal class PdfWriter(private val out: ByteSink) {
         private val alphasUsed = LinkedHashSet<Int>()
         private var color = -1L
         private var alpha = 255
-        private val stack = ArrayList<Long>()
+        /** Line ends round, and the dash pattern ("" solid) last set. */
+        private var roundCap = false
+        private var dashes = ""
+        private val stack = ArrayList<PageState>()
         private var ended = false
 
         init {
             ascii(content, "1 0 0 -1 0 "); num(content, height, 3); ascii(content, " cm\n")
         }
 
-        fun save() { stack += (color shl 8) or alpha.toLong(); ascii(content, "q\n") }
+        fun save() { stack += PageState(color, alpha, roundCap, dashes); ascii(content, "q\n") }
 
         fun restore() {
             if (stack.isEmpty()) return
             val s = stack.removeAt(stack.size - 1)
-            color = s shr 8; alpha = (s and 0xFF).toInt()
+            color = s.color; alpha = s.alpha; roundCap = s.roundCap; dashes = s.dashes
             ascii(content, "Q\n")
         }
 
@@ -294,9 +300,15 @@ internal class PdfWriter(private val out: ByteSink) {
             ascii(content, if (evenOdd) "f*\n" else "f\n")
         }
 
-        /** Strokes the path built in [argb], [width] wide, with square ends and mitered (or [round]) corners. */
-        fun stroke(argb: Int, width: Double, round: Boolean = false) {
+        /**
+         * Strokes the path built in [argb], [width] wide, with mitered (or [round]) corners, square (or [roundEnds])
+         * ends, solid or in [dash] lengths.
+         */
+        fun stroke(argb: Int, width: Double, round: Boolean = false, roundEnds: Boolean = false, dash: DoubleArray? = null) {
             setAlpha(argb ushr 24)
+            if (roundEnds != roundCap) { roundCap = roundEnds; ascii(content, if (roundEnds) "1 J " else "0 J ") }
+            val d = dash?.joinToString(" ", "[", "] 0 d ") { fmt(it, 3) }.orEmpty()
+            if (d != dashes) { dashes = d; ascii(content, d.ifEmpty { "[] 0 d " }) }
             num(content, ((argb shr 16) and 0xFF) / 255.0, 3); content.write(' '.code)
             num(content, ((argb shr 8) and 0xFF) / 255.0, 3); content.write(' '.code)
             num(content, (argb and 0xFF) / 255.0, 3); ascii(content, " RG ")

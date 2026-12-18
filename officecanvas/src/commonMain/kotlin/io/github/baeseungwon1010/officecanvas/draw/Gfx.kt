@@ -48,6 +48,48 @@ internal sealed class Shape {
     class RoundRect(val left: Float, val top: Float, val right: Float, val bottom: Float, val radius: Float) : Shape()
     class Oval(val left: Float, val top: Float, val right: Float, val bottom: Float) : Shape()
     class Poly(val xs: FloatArray, val ys: FloatArray, val closed: Boolean) : Shape()
+
+    /**
+     * Outlines of lines and cubic curves: each of [ops] ([MOVE], [LINE], [CUBIC], [CLOSE]) takes its
+     * points from [pts] in turn (x, y; three for a curve). Filled by the non-zero rule, or [evenOdd].
+     */
+    class Path(val ops: ByteArray, val pts: FloatArray, val evenOdd: Boolean = false) : Shape() {
+        companion object {
+            const val MOVE: Byte = 0
+            const val LINE: Byte = 1
+            const val CUBIC: Byte = 2
+            const val CLOSE: Byte = 3
+        }
+    }
+}
+
+/** Builds a [Shape.Path]. */
+internal class PathBuilder {
+    private var ops = ByteArray(16); private var nOps = 0
+    private var pts = FloatArray(32); private var nPts = 0
+    val isEmpty get() = nOps == 0
+
+    private fun op(o: Byte) { if (nOps == ops.size) ops = ops.copyOf(nOps * 2); ops[nOps++] = o }
+    private fun pt(x: Float, y: Float) { if (nPts + 2 > pts.size) pts = pts.copyOf(maxOf(nPts * 2, 32)); pts[nPts++] = x; pts[nPts++] = y }
+
+    fun moveTo(x: Float, y: Float) { op(Shape.Path.MOVE); pt(x, y) }
+    fun lineTo(x: Float, y: Float) { op(Shape.Path.LINE); pt(x, y) }
+    fun cubicTo(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) { op(Shape.Path.CUBIC); pt(x1, y1); pt(x2, y2); pt(x3, y3) }
+    fun close() { if (nOps > 0) op(Shape.Path.CLOSE) }
+
+    fun build(evenOdd: Boolean = false) = Shape.Path(ops.copyOf(nOps), pts.copyOf(nPts), evenOdd)
+}
+
+/** Each part of [path] in turn: [move], [line], [cubic] and [close] with its points. */
+internal inline fun Shape.Path.forEachOp(move: (Float, Float) -> Unit, line: (Float, Float) -> Unit,
+                                         cubic: (Float, Float, Float, Float, Float, Float) -> Unit, close: () -> Unit) {
+    var p = 0
+    for (o in ops) when (o) {
+        Shape.Path.MOVE -> { move(pts[p], pts[p + 1]); p += 2 }
+        Shape.Path.LINE -> { line(pts[p], pts[p + 1]); p += 2 }
+        Shape.Path.CUBIC -> { cubic(pts[p], pts[p + 1], pts[p + 2], pts[p + 3], pts[p + 4], pts[p + 5]); p += 6 }
+        else -> close()
+    }
 }
 
 /**
@@ -59,6 +101,8 @@ internal interface Gfx : TextMeasure {
     fun restore()
     fun translate(dx: Float, dy: Float)
     fun scale(sx: Float, sy: Float)
+    /** Turns what follows [degrees] clockwise (y down) about the origin. */
+    fun rotate(degrees: Float)
     fun clipRect(left: Float, top: Float, right: Float, bottom: Float)
 
     /** True when nothing within these bounds can reach the clip. */
@@ -71,7 +115,8 @@ internal interface Gfx : TextMeasure {
     /** A rectangle filled edge to edge (no antialiasing): page, cell and text backgrounds. */
     fun fillRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int)
     fun fill(shape: Shape, argb: Int)
-    fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean = false)
+    /** [shape]'s outline [width] wide: mitered corners or [roundJoin], square ends or [roundCap], solid or in [dash] lengths (on, off...). */
+    fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean = false, roundCap: Boolean = false, dash: FloatArray? = null)
     fun strokeRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int, width: Float) = stroke(Shape.Rect(left, top, right, bottom), argb, width)
     fun line(x0: Float, y0: Float, x1: Float, y1: Float, argb: Int, width: Float)
     fun text(text: String, x: Float, y: Float, style: TextStyle, argb: Int)

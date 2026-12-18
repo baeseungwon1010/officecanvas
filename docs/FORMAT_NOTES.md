@@ -136,7 +136,7 @@ These are not stored in the files; they are where Android's text defaults differ
 - **Bullets as shapes.** ●, ■, ◆ and ► are drawn as shapes rather than glyphs, because a device's fallback font draws ● much smaller than Office does. Number bullets use the paragraph's font and weight.
 - **Large pictures.** A 2000 px diagram drawn into a 260 px box is decoded with `inSampleSize` and then halved step by step. One bilinear downscale made thin lines and small text disappear.
 - **Text inside metafiles.** Symbol-font characters are translated, per-character spacing arrays (`dx`) are honored, and a positive font height is a cell height (divided by 1.15 for the em size). Equations stored as WMF (τ, α, ≤) only came out right with all three.
-- **EMF and WMF playback** covers paths, polygons, polylines, Béziers, rectangles, ellipses, pens, brushes, fonts, text, embedded DIBs and the window, viewport and world transforms. Clipping, raster operations, hatch patterns and EMF+ records are ignored.
+- **EMF and WMF playback** covers paths, polygons, polylines, Béziers, rectangles, ellipses, pens, brushes, fonts, text, embedded DIBs and the window, viewport and world transforms. Clipping, raster operations, hatch patterns and EMF+ records are ignored. Objects a WMF creates but nothing draws (pattern brushes, palettes, regions) still take their slot in the object table: later records select objects by slot, so skipping one shifts every font and pen after it (a chart's axis labels came out a few pixels tall).
 
 ## DOCX
 

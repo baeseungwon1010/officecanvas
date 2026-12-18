@@ -11,7 +11,7 @@ OfficeCanvas.render(context, file)   (open, then each page drawn into a bitmap)
         │                         XML with an <HWPML> root → HWP (laid out here)
         ├── PPTX ── pptx.PptxParser ──┐
         ├── PPT ─── ppt.PptParser ────┼──► slide.Deck ──► slide.SlideRenderer.Pages ──► Canvas
-        │                             │                        └── metafile.EmfRenderer / WmfRenderer
+        │                             │                        └── metafile.Metafile ──► draw.Gfx
         ├── HWPX ── hwpx.HwpxParser ──┐
         ├── HWP ─── hwp.HwpParser ────┤
         ├── HWPML ─ hwp.HwpmlParser ──┤   (HWPML and DOCX laid out with hwpx.TextFlow)
@@ -36,8 +36,8 @@ The module is Kotlin Multiplatform:
 
 | Source set | What | Built for |
 |---|---|---|
-| `src/commonMain` | the converter (`pdf`, `convert`); every reader (`pptx`, `ppt`, `docx`, `hwp`, `hwpx`) and both models (`slide/SlideModel`, `hwpx/HwpxModel`) with the layout for formats that save none (`TextFlow`, `PageFlow`); the Hangul and Word page drawing (`hwpx/PageDrawer`, `EquationLayout`) onto the `draw.Gfx` interface, and `pdf/PdfGfx`, a `Gfx` that writes a PDF page; `base`, `xml`, `ole`, and the picture byte wrappers (`metafile/TiffDecoder`, `MetaBytes`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
-| `src/main/java` (androidMain) | the slide renderer (`slide/SlideRenderer`, `metafile`), `util/CanvasGfx` (`Gfx` on a `Canvas`, with `AndroidText`), `util/PdfCanvas` (a canvas whose drawing becomes a PDF page), `OfficeCanvas`, text measuring for layout (`hwpx/Measure.android.kt`), and what opens files (`*Parser.parse(file)`, `Ole2Reader.open(file)`, `openZip`, the `File`-based `PdfConverter`) | Android |
+| `src/commonMain` | the converter (`pdf`, `convert`); every reader (`pptx`, `ppt`, `docx`, `hwp`, `hwpx`) and both models (`slide/SlideModel`, `hwpx/HwpxModel`) with the layout for formats that save none (`TextFlow`, `PageFlow`); the Hangul and Word page drawing (`hwpx/PageDrawer`, `EquationLayout`) onto the `draw.Gfx` interface, and `pdf/PdfGfx`, a `Gfx` that writes a PDF page; `base`, `xml`, `ole`, the EMF and WMF players (`metafile/Metafile`, drawing onto `draw.Gfx`), and the picture byte wrappers (`metafile/TiffDecoder`, `MetaBytes`) | Android and WebAssembly (`wasmJs`, which the `web` module puts in a page) |
+| `src/main/java` (androidMain) | the slide renderer (`slide/SlideRenderer`, `metafile/SvgRenderer`), `util/CanvasGfx` (`Gfx` on a `Canvas`, with `AndroidText`), `util/PdfCanvas` (a canvas whose drawing becomes a PDF page), `OfficeCanvas`, text measuring for layout (`hwpx/Measure.android.kt`), and what opens files (`*Parser.parse(file)`, `Ole2Reader.open(file)`, `openZip`, the `File`-based `PdfConverter`) | Android |
 | `src/wasmJsMain` | the platform hooks for the browser, `draw/WebText` (the browser's text, glyph outlines traced), and `ByteArray`-based `PdfConverter` and `DocumentConverter` | WebAssembly |
 
 Common code uses only the Kotlin standard library. What the JVM used to give is in `base`: inflate and deflate, CRC-32, MD5, SHA-2, AES, a zip reader (`ZipArchive`), byte buffers and text helpers; `xml` is a DOM parser with the JVM's names (`Element`, `NodeList`, `getAttribute`...), refusing DTDs. What only a platform has is asked of it through `base/Platform.kt` (`expect`/`actual`): temporary storage (a file on Android, memory in the browser), legacy text encodings (Java's charsets, the browser's `TextDecoder`), NFKC, bidirectional levels, JPEG decoding and encoding, drawing vector art, and laying the Word file out to keep each PDF page one page (a file on Android, memory in the browser). The browser draws vector art with an OffscreenCanvas, decodes JPEGs with `base/Jpeg` (baseline and progressive, gray, YCbCr, RGB, CMYK and YCCK, upsampled and converted as libjpeg does) and encodes the CMYK JPEG made RGB again with `base/JpegEncoder` (baseline, 4:2:0, libjpeg's tables): the browser itself decodes and encodes only asynchronously.
@@ -98,7 +98,7 @@ On Android a PDF is drawn by the same code onto a `util.PdfCanvas`: a `Canvas` w
 
 **`ole`** (common): `Ole2Reader`, the OLE2 / Compound File container shared by `.ppt` and `.hwp` (FAT, mini-FAT, storage tree). It reads streams from its source when asked for rather than loading the file whole (on Android `Ole2Reader.open(file)` maps the file); close it when done.
 
-**`metafile`**: players for the vector picture formats Office uses, which `BitmapFactory` can't decode: `EmfRenderer` (EMF), `WmfRenderer` (WMF), `SvgRenderer` (the SVG subset of Office icons), plus `TiffDecoder` (TIFF to BMP) and `MetaText` (text drawn inside metafiles).
+**`metafile`**: players for the vector picture formats Office uses, which `BitmapFactory` can't decode: `Metafile` (EMF and WMF, played onto any `draw.Gfx`: a `Canvas`, a PDF page, a browser canvas), `SvgRenderer` (the SVG subset of Office icons, Android only), plus `TiffDecoder` (TIFF to BMP).
 
 **`xml`** (common): `XmlParser` and the DOM it builds; nesting stops at 10,000 levels.
 

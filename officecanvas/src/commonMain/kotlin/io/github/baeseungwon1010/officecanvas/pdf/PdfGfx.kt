@@ -9,6 +9,7 @@ import io.github.baeseungwon1010.officecanvas.draw.Gfx
 import io.github.baeseungwon1010.officecanvas.draw.Shape
 import io.github.baeseungwon1010.officecanvas.draw.TextMeasure
 import io.github.baeseungwon1010.officecanvas.draw.TextStyle
+import io.github.baeseungwon1010.officecanvas.draw.forEachOp
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxDoc
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
 import io.github.baeseungwon1010.officecanvas.hwpx.PageDrawer
@@ -69,35 +70,50 @@ internal class PdfGfx(
         internal val ids = HashMap<Any, Int?>()
     }
 
-    // The matrix (a scale and an offset: all the drawer uses) and the clip, in points.
-    private var sx = unitPt; private var sy = unitPt; private var tx = 0.0; private var ty = 0.0
+    // The matrix (x' = a x + c y + e, y' = b x + d y + f) and the clip's bounds, in points (y down).
+    private var m = doubleArrayOf(unitPt, 0.0, 0.0, unitPt, 0.0, 0.0)
     private var clip = doubleArrayOf(0.0, 0.0, widthPt, heightPt)
     private val stack = ArrayList<DoubleArray>()
 
-    override fun save() { stack += doubleArrayOf(sx, sy, tx, ty) + clip; page.save() }
+    override fun save() { stack += m + clip; page.save() }
 
     override fun restore() {
         val s = stack.removeLastOrNull() ?: return
-        sx = s[0]; sy = s[1]; tx = s[2]; ty = s[3]; clip = s.copyOfRange(4, 8)
+        m = s.copyOfRange(0, 6); clip = s.copyOfRange(6, 10)
         page.restore()
     }
 
-    override fun translate(dx: Float, dy: Float) { tx += dx * sx; ty += dy * sy }
-    override fun scale(sx: Float, sy: Float) { this.sx *= sx; this.sy *= sy }
+    override fun translate(dx: Float, dy: Float) { m[4] += m[0] * dx + m[2] * dy; m[5] += m[1] * dx + m[3] * dy }
+    override fun scale(sx: Float, sy: Float) { m[0] *= sx; m[1] *= sx; m[2] *= sy; m[3] *= sy }
+
+    override fun rotate(degrees: Float) {
+        val r = degrees * kotlin.math.PI / 180; val cos = kotlin.math.cos(r); val sin = kotlin.math.sin(r)
+        val a = m[0]; val b = m[1]; val c = m[2]; val d = m[3]
+        m[0] = a * cos + c * sin; m[1] = b * cos + d * sin; m[2] = c * cos - a * sin; m[3] = d * cos - b * sin
+    }
+
+    /** Points per unit: how much the matrix scales an area, as a length. */
+    private fun unit() = kotlin.math.sqrt(kotlin.math.abs(m[0] * m[3] - m[1] * m[2]))
+
+    /** The bounds in points of a rectangle in units: left, top, right, bottom. */
+    private fun bounds(l: Float, t: Float, r: Float, b: Float): DoubleArray {
+        val xs = doubleArrayOf(X(l, t), X(r, t), X(r, b), X(l, b)); val ys = doubleArrayOf(Y(l, t), Y(r, t), Y(r, b), Y(l, b))
+        return doubleArrayOf(xs.min(), ys.min(), xs.max(), ys.max())
+    }
 
     override fun clipRect(left: Float, top: Float, right: Float, bottom: Float) {
         rect(left, top, right, bottom)
         page.clip(false)
-        val l = X(minOf(left, right)); val r = X(maxOf(left, right)); val t = Y(minOf(top, bottom)); val b = Y(maxOf(top, bottom))
-        clip = doubleArrayOf(maxOf(clip[0], l), maxOf(clip[1], t), minOf(clip[2], r), minOf(clip[3], b))
+        val r = bounds(left, top, right, bottom)
+        clip = doubleArrayOf(maxOf(clip[0], r[0]), maxOf(clip[1], r[1]), minOf(clip[2], r[2]), minOf(clip[3], r[3]))
     }
 
     override fun outside(left: Float, top: Float, right: Float, bottom: Float): Boolean {
-        val l = X(minOf(left, right)); val r = X(maxOf(left, right)); val t = Y(minOf(top, bottom)); val b = Y(maxOf(top, bottom))
-        return r < clip[0] || l > clip[2] || b < clip[1] || t > clip[3]
+        val r = bounds(left, top, right, bottom)
+        return r[2] < clip[0] || r[0] > clip[2] || r[3] < clip[1] || r[1] > clip[3]
     }
 
-    override fun pxPerUnit() = (sx * pxPerPt).toFloat()
+    override fun pxPerUnit() = (unit() * pxPerPt).toFloat()
 
     override fun fillRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int) {
         if (argb ushr 24 == 0) return
@@ -108,19 +124,20 @@ internal class PdfGfx(
     override fun fill(shape: Shape, argb: Int) {
         if (argb ushr 24 == 0) return
         path(shape)
-        page.fill(argb, false)
+        page.fill(argb, (shape as? Shape.Path)?.evenOdd == true)
     }
 
-    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean) {
+    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean, roundCap: Boolean, dash: FloatArray?) {
         if (argb ushr 24 == 0) return
         path(shape)
-        page.stroke(argb, width * sx, roundJoin)
+        val k = unit()
+        page.stroke(argb, width * k, roundJoin, roundCap, dash?.let { d -> DoubleArray(d.size) { d[it] * k } })
     }
 
     override fun line(x0: Float, y0: Float, x1: Float, y1: Float, argb: Int, width: Float) {
         if (argb ushr 24 == 0) return
-        page.moveTo(X(x0), Y(y0)); page.lineTo(X(x1), Y(y1))
-        page.stroke(argb, width * sx)
+        page.moveTo(X(x0, y0), Y(x0, y0)); page.lineTo(X(x1, y1), Y(x1, y1))
+        page.stroke(argb, width * unit())
     }
 
     override fun text(text: String, x: Float, y: Float, style: TextStyle, argb: Int) {
@@ -147,8 +164,8 @@ internal class PdfGfx(
             i = end
         }
         if (list.isNotEmpty()) {
-            val m = doubleArrayOf(em * sx, 0.0, 0.0, -style.size * sy, X(x), Y(y))
-            page.text(m, list, adv.toDoubleArray(), argb)
+            val tm = doubleArrayOf(em * m[0], em * m[1], -style.size * m[2], -style.size * m[3], X(x, y), Y(x, y))
+            page.text(tm, list, adv.toDoubleArray(), argb)
         }
         if (style.underline || style.strike) {
             val w = glyphs.measure(text, style)
@@ -165,8 +182,9 @@ internal class PdfGfx(
         page.save()
         rect(clip[0], clip[1], clip[2], clip[3])
         page.clip(false)
-        val x = X(full[0]); val y = Y(full[1]); val w = (full[2] - full[0]) * sx; val h = (full[3] - full[1]) * sy
-        page.image(id, doubleArrayOf(w, 0.0, 0.0, -h, x, y + h))
+        // The unit square, its first row at the top: across the picture, then up from its bottom left.
+        val w = full[2] - full[0]; val h = full[3] - full[1]
+        page.image(id, doubleArrayOf(m[0] * w, m[1] * w, -m[2] * h, -m[3] * h, X(full[0], full[3]), Y(full[0], full[3])))
         page.restore()
     }
 
@@ -187,11 +205,13 @@ internal class PdfGfx(
         return writer.image(px)
     }
 
-    private fun X(x: Float) = tx + x * sx
-    private fun Y(y: Float) = ty + y * sy
+    private fun X(x: Float, y: Float) = m[0] * x + m[2] * y + m[4]
+    private fun Y(x: Float, y: Float) = m[1] * x + m[3] * y + m[5]
+    private fun move(x: Float, y: Float) = page.moveTo(X(x, y), Y(x, y))
+    private fun lineTo(x: Float, y: Float) = page.lineTo(X(x, y), Y(x, y))
 
     private fun rect(l: Float, t: Float, r: Float, b: Float) {
-        page.moveTo(X(l), Y(t)); page.lineTo(X(r), Y(t)); page.lineTo(X(r), Y(b)); page.lineTo(X(l), Y(b)); page.closePath()
+        move(l, t); lineTo(r, t); lineTo(r, b); lineTo(l, b); page.closePath()
     }
 
     private fun path(shape: Shape) {
@@ -200,16 +220,17 @@ internal class PdfGfx(
             is Shape.Oval -> oval(shape.left, shape.top, shape.right, shape.bottom)
             is Shape.RoundRect -> roundRect(shape)
             is Shape.Poly -> {
-                for (i in shape.xs.indices) if (i == 0) page.moveTo(X(shape.xs[i]), Y(shape.ys[i])) else page.lineTo(X(shape.xs[i]), Y(shape.ys[i]))
+                for (i in shape.xs.indices) if (i == 0) move(shape.xs[i], shape.ys[i]) else lineTo(shape.xs[i], shape.ys[i])
                 if (shape.closed) page.closePath()
             }
+            is Shape.Path -> shape.forEachOp(::move, ::lineTo, ::curve) { page.closePath() }
         }
     }
 
     private fun oval(l: Float, t: Float, r: Float, b: Float) {
         val cx = (l + r) / 2f; val cy = (t + b) / 2f; val rx = (r - l) / 2f; val ry = (b - t) / 2f
         val kx = rx * K; val ky = ry * K
-        page.moveTo(X(cx + rx), Y(cy))
+        move(cx + rx, cy)
         curve(cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry)
         curve(cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy)
         curve(cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry)
@@ -221,16 +242,16 @@ internal class PdfGfx(
         val l = minOf(s.left, s.right); val r = maxOf(s.left, s.right); val t = minOf(s.top, s.bottom); val b = maxOf(s.top, s.bottom)
         val rad = minOf(s.radius, (r - l) / 2f, (b - t) / 2f)
         val k = rad * (1f - K)
-        page.moveTo(X(l + rad), Y(t))
-        page.lineTo(X(r - rad), Y(t)); curve(r - k, t, r, t + k, r, t + rad)
-        page.lineTo(X(r), Y(b - rad)); curve(r, b - k, r - k, b, r - rad, b)
-        page.lineTo(X(l + rad), Y(b)); curve(l + k, b, l, b - k, l, b - rad)
-        page.lineTo(X(l), Y(t + rad)); curve(l, t + k, l + k, t, l + rad, t)
+        move(l + rad, t)
+        lineTo(r - rad, t); curve(r - k, t, r, t + k, r, t + rad)
+        lineTo(r, b - rad); curve(r, b - k, r - k, b, r - rad, b)
+        lineTo(l + rad, b); curve(l + k, b, l, b - k, l, b - rad)
+        lineTo(l, t + rad); curve(l, t + k, l + k, t, l + rad, t)
         page.closePath()
     }
 
     private fun curve(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) =
-        page.curveTo(X(x1), Y(y1), X(x2), Y(y2), X(x3), Y(y3))
+        page.curveTo(X(x1, y1), Y(x1, y1), X(x2, y2), Y(x2, y2), X(x3, y3), Y(x3, y3))
 
     companion object {
         /** A quarter circle's control points sit this far along its tangents (of the radius). */

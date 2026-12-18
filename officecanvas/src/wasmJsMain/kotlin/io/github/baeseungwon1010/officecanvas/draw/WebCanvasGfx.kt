@@ -14,42 +14,58 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
  */
 internal class WebCanvasGfx private constructor(private val c: JsAny, val width: Int, val height: Int) : Gfx, TextMeasure by WebText {
 
-    // The matrix (a scale and an offset) and the clip, in canvas pixels, kept here to answer [outside].
-    private var sx = 1.0; private var sy = 1.0; private var tx = 0.0; private var ty = 0.0
+    // The matrix (x' = a x + c y + e, y' = b x + d y + f) and the clip's bounds, in canvas pixels, kept here to answer [outside].
+    private var m = doubleArrayOf(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
     private var clip = doubleArrayOf(0.0, 0.0, width.toDouble(), height.toDouble())
     private val stack = ArrayList<DoubleArray>()
 
-    override fun save() { stack += doubleArrayOf(sx, sy, tx, ty) + clip; cSave(c) }
+    override fun save() { stack += m + clip; cSave(c) }
     override fun restore() {
         val s = stack.removeLastOrNull() ?: return
-        sx = s[0]; sy = s[1]; tx = s[2]; ty = s[3]; clip = s.copyOfRange(4, 8)
+        m = s.copyOfRange(0, 6); clip = s.copyOfRange(6, 10)
         cRestore(c)
     }
-    override fun translate(dx: Float, dy: Float) { tx += dx * sx; ty += dy * sy; cTranslate(c, dx.toDouble(), dy.toDouble()) }
-    override fun scale(sx: Float, sy: Float) { this.sx *= sx; this.sy *= sy; cScale(c, sx.toDouble(), sy.toDouble()) }
+    override fun translate(dx: Float, dy: Float) { m[4] += m[0] * dx + m[2] * dy; m[5] += m[1] * dx + m[3] * dy; cTranslate(c, dx.toDouble(), dy.toDouble()) }
+    override fun scale(sx: Float, sy: Float) { m[0] *= sx; m[1] *= sx; m[2] *= sy; m[3] *= sy; cScale(c, sx.toDouble(), sy.toDouble()) }
+    override fun rotate(degrees: Float) {
+        val r = degrees * kotlin.math.PI / 180; val cos = kotlin.math.cos(r); val sin = kotlin.math.sin(r)
+        val a = m[0]; val b = m[1]; val cc = m[2]; val d = m[3]
+        m[0] = a * cos + cc * sin; m[1] = b * cos + d * sin; m[2] = cc * cos - a * sin; m[3] = d * cos - b * sin
+        cRotate(c, r)
+    }
+
+    /** The bounds in pixels of a rectangle in units: left, top, right, bottom. */
+    private fun bounds(l: Float, t: Float, r: Float, b: Float): DoubleArray {
+        val xs = doubleArrayOf(m[0] * l + m[2] * t, m[0] * r + m[2] * t, m[0] * r + m[2] * b, m[0] * l + m[2] * b)
+        val ys = doubleArrayOf(m[1] * l + m[3] * t, m[1] * r + m[3] * t, m[1] * r + m[3] * b, m[1] * l + m[3] * b)
+        return doubleArrayOf(xs.min() + m[4], ys.min() + m[5], xs.max() + m[4], ys.max() + m[5])
+    }
 
     override fun clipRect(left: Float, top: Float, right: Float, bottom: Float) {
         cClip(c, left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble())
-        clip = doubleArrayOf(maxOf(clip[0], tx + minOf(left, right) * sx), maxOf(clip[1], ty + minOf(top, bottom) * sy),
-            minOf(clip[2], tx + maxOf(left, right) * sx), minOf(clip[3], ty + maxOf(top, bottom) * sy))
+        val r = bounds(left, top, right, bottom)
+        clip = doubleArrayOf(maxOf(clip[0], r[0]), maxOf(clip[1], r[1]), minOf(clip[2], r[2]), minOf(clip[3], r[3]))
     }
 
-    override fun outside(left: Float, top: Float, right: Float, bottom: Float): Boolean =
-        tx + maxOf(left, right) * sx < clip[0] || tx + minOf(left, right) * sx > clip[2] ||
-            ty + maxOf(top, bottom) * sy < clip[1] || ty + minOf(top, bottom) * sy > clip[3]
+    override fun outside(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        val r = bounds(left, top, right, bottom)
+        return r[2] < clip[0] || r[0] > clip[2] || r[3] < clip[1] || r[1] > clip[3]
+    }
 
-    override fun pxPerUnit() = sx.toFloat()
+    override fun pxPerUnit() = kotlin.math.sqrt(kotlin.math.abs(m[0] * m[3] - m[1] * m[2])).toFloat()
 
     override fun fillRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int) =
         cFillRect(c, left.toDouble(), top.toDouble(), (right - left).toDouble(), (bottom - top).toDouble(), css(argb))
 
-    override fun fill(shape: Shape, argb: Int) { path(shape); cFill(c, css(argb)) }
+    override fun fill(shape: Shape, argb: Int) { path(shape); cFill(c, css(argb), (shape as? Shape.Path)?.evenOdd == true) }
 
-    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean) { path(shape); cStroke(c, css(argb), width.toDouble(), roundJoin) }
+    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean, roundCap: Boolean, dash: FloatArray?) {
+        path(shape); cStroke(c, css(argb), width.toDouble(), roundJoin, roundCap, dash?.joinToString(",").orEmpty())
+    }
 
     override fun line(x0: Float, y0: Float, x1: Float, y1: Float, argb: Int, width: Float) {
         cBegin(c); cMove(c, x0.toDouble(), y0.toDouble()); cLine(c, x1.toDouble(), y1.toDouble())
-        cStroke(c, css(argb), width.toDouble(), false)
+        cStroke(c, css(argb), width.toDouble(), false, false, "")
     }
 
     override fun text(text: String, x: Float, y: Float, style: TextStyle, argb: Int) {
@@ -65,7 +81,8 @@ internal class WebCanvasGfx private constructor(private val c: JsAny, val width:
     @OptIn(UnsafeWasmMemoryApi::class)
     override fun picture(key: Any?, bytes: () -> ByteArray?, full: FloatArray, clip: FloatArray) {
         val data = bytes() ?: return
-        val max = (((full[2] - full[0]) * sx) * ((full[3] - full[1]) * sy) * 4).toLong().coerceIn(1L, 16_000_000L)
+        val k = pxPerUnit()
+        val max = (((full[2] - full[0]) * k) * ((full[3] - full[1]) * k) * 4).toLong().coerceIn(1L, 16_000_000L)
         val px: Pixels = when {
             data.size > 3 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte() -> decodeJpeg(data, max)
             Png.isPng(data) -> Png.decode(data, max)
@@ -102,6 +119,8 @@ internal class WebCanvasGfx private constructor(private val c: JsAny, val width:
                 for (i in shape.xs.indices) if (i == 0) cMove(c, shape.xs[i].toDouble(), shape.ys[i].toDouble()) else cLine(c, shape.xs[i].toDouble(), shape.ys[i].toDouble())
                 if (shape.closed) cClose(c)
             }
+            is Shape.Path -> shape.forEachOp({ x, y -> cMove(c, x.toDouble(), y.toDouble()) }, { x, y -> cLine(c, x.toDouble(), y.toDouble()) },
+                { a, b, cx, d, e, f -> cCubic(c, a.toDouble(), b.toDouble(), cx.toDouble(), d.toDouble(), e.toDouble(), f.toDouble()) }) { cClose(c) }
         }
     }
 
@@ -122,6 +141,9 @@ private external fun cCreate(w: Int, h: Int): JsAny?
 @JsFun("(c) => c.restore()") private external fun cRestore(c: JsAny)
 @JsFun("(c, x, y) => c.translate(x, y)") private external fun cTranslate(c: JsAny, x: Double, y: Double)
 @JsFun("(c, x, y) => c.scale(x, y)") private external fun cScale(c: JsAny, x: Double, y: Double)
+@JsFun("(c, r) => c.rotate(r)") private external fun cRotate(c: JsAny, radians: Double)
+@JsFun("(c, a, b, d, e, f, g) => c.bezierCurveTo(a, b, d, e, f, g)")
+private external fun cCubic(c: JsAny, x1: Double, y1: Double, x2: Double, y2: Double, x3: Double, y3: Double)
 @JsFun("(c, l, t, r, b) => { const p = new Path2D(); p.rect(Math.min(l, r), Math.min(t, b), Math.abs(r - l), Math.abs(b - t)); c.clip(p); }")
 private external fun cClip(c: JsAny, l: Double, t: Double, r: Double, b: Double)
 @JsFun("(c, x, y, w, h, color) => { c.fillStyle = color; c.fillRect(x, y, w, h); }")
@@ -135,9 +157,12 @@ private external fun cFillRect(c: JsAny, x: Double, y: Double, w: Double, h: Dou
 private external fun cRound(c: JsAny, x: Double, y: Double, w: Double, h: Double, r: Double)
 @JsFun("(c, x, y, rx, ry) => c.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI)")
 private external fun cOval(c: JsAny, x: Double, y: Double, rx: Double, ry: Double)
-@JsFun("(c, color) => { c.fillStyle = color; c.fill(); }") private external fun cFill(c: JsAny, color: String)
-@JsFun("(c, color, w, round) => { c.strokeStyle = color; c.lineWidth = w; c.lineJoin = round ? 'round' : 'miter'; c.lineCap = 'butt'; c.stroke(); }")
-private external fun cStroke(c: JsAny, color: String, width: Double, round: Boolean)
+@JsFun("(c, color, evenOdd) => { c.fillStyle = color; c.fill(evenOdd ? 'evenodd' : 'nonzero'); }") private external fun cFill(c: JsAny, color: String, evenOdd: Boolean)
+@JsFun("""(c, color, w, round, roundCap, dash) => {
+    c.strokeStyle = color; c.lineWidth = w; c.lineJoin = round ? 'round' : 'miter'; c.lineCap = roundCap ? 'round' : 'butt';
+    c.setLineDash(dash ? dash.split(',').map(Number) : []); c.stroke();
+}""")
+private external fun cStroke(c: JsAny, color: String, width: Double, round: Boolean, roundCap: Boolean, dash: String)
 // Text set as WebText measures it: the font at 100 px scaled to the size, the width ratio and the letter spacing applied.
 @JsFun("""(c, text, x, y, font, size, sx, spacing, color) => {
     c.save();

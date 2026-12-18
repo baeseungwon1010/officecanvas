@@ -11,9 +11,9 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import io.github.baeseungwon1010.officecanvas.metafile.EmfRenderer
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 import io.github.baeseungwon1010.officecanvas.metafile.SvgRenderer
-import io.github.baeseungwon1010.officecanvas.metafile.WmfRenderer
+import io.github.baeseungwon1010.officecanvas.util.CanvasGfx
 import io.github.baeseungwon1010.officecanvas.util.DeviceScale
 import io.github.baeseungwon1010.officecanvas.util.PageSource
 import io.github.baeseungwon1010.officecanvas.util.PictureCache
@@ -554,16 +554,12 @@ internal object SlideRenderer {
         }
         bytes ?: return
         when (data?.kind) {
-            PictureData.Kind.EMF -> { EmfRenderer.draw(canvas, bytes, rect); return }
-            PictureData.Kind.WMF -> { WmfRenderer.draw(canvas, bytes, rect); return }
+            PictureData.Kind.EMF -> { Metafile.drawEmf(CanvasGfx(canvas, null), bytes, rect.left, rect.top, rect.right, rect.bottom); return }
+            PictureData.Kind.WMF -> { Metafile.drawWmf(CanvasGfx(canvas, null), bytes, rect.left, rect.top, rect.right, rect.bottom); return }
             else -> {}
         }
-        when {
-            isEmf(bytes) -> { EmfRenderer.draw(canvas, bytes, rect); return }
-            isPlaceableWmf(bytes) -> { WmfRenderer.draw(canvas, bytes, rect); return }
-            isRawWmf(bytes) -> { WmfRenderer.fromRaw(bytes)?.let { WmfRenderer.draw(canvas, it, rect) }; return }
-            isSvg(bytes) -> { SvgRenderer.draw(canvas, bytes, rect); return }
-        }
+        if (Metafile.draw(CanvasGfx(canvas, null), bytes, rect.left, rect.top, rect.right, rect.bottom)) return
+        if (isSvg(bytes)) { SvgRenderer.draw(canvas, bytes, rect); return }
         val (bitmap, largest) = SafeBitmaps.decodeSized(bytes, targetW, targetH) ?: return
         val kept = key != null && pages?.pictures?.put(key, bitmap, largest) == true
         try {
@@ -573,11 +569,6 @@ internal object SlideRenderer {
         }
     }
 
-    private fun le32(b: ByteArray, o: Int) = if (b.size < o + 4) 0 else
-        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
-    private fun isEmf(b: ByteArray) = le32(b, 0) == 1 && le32(b, 40) == 0x464D4520
-    private fun isPlaceableWmf(b: ByteArray) = le32(b, 0) == 0x9AC6CDD7.toInt()
-    private fun isRawWmf(b: ByteArray) = b.size > 18 && (b[0].toInt() == 1 || b[0].toInt() == 2) && b[1].toInt() == 0 && b[2].toInt() == 9 && b[3].toInt() == 0
     /** An XML document whose root is <svg> (raster files can carry "<svg" in metadata). */
     private fun isSvg(b: ByteArray): Boolean {
         val head = String(b, 0, minOf(b.size, 4096), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')

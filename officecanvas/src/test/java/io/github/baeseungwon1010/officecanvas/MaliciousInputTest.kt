@@ -6,10 +6,10 @@ import android.graphics.Canvas
 import android.graphics.RectF
 import io.github.baeseungwon1010.officecanvas.hwp.HwpParser
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxRenderer
-import io.github.baeseungwon1010.officecanvas.metafile.EmfRenderer
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 import io.github.baeseungwon1010.officecanvas.metafile.SvgRenderer
 import io.github.baeseungwon1010.officecanvas.metafile.TiffDecoder
-import io.github.baeseungwon1010.officecanvas.metafile.WmfRenderer
+import io.github.baeseungwon1010.officecanvas.util.CanvasGfx
 import io.github.baeseungwon1010.officecanvas.ole.Ole2Reader
 import io.github.baeseungwon1010.officecanvas.ppt.PptGeometry
 import io.github.baeseungwon1010.officecanvas.ppt.Rec
@@ -151,7 +151,7 @@ class MaliciousInputTest {
     @Test
     fun `a raw WMF record whose length wraps to zero`() {
         val wmf = le(24).apply { putShort(0, 1); putShort(2, 9); putInt(18, 0x80000000.toInt()); putShort(22, 1) }.array()
-        survives(5) { assertNull(WmfRenderer.fromRaw(wmf)) }
+        survives(5) { assertNull(Metafile.wmfFromRaw(wmf)) }
     }
 
     private fun emf(vararg records: ByteArray): ByteArray {
@@ -164,7 +164,7 @@ class MaliciousInputTest {
 
     private fun drawEmf(bytes: ByteArray) {
         val bmp = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
-        EmfRenderer.draw(Canvas(bmp), bytes, RectF(0f, 0f, 100f, 100f))
+        Metafile.drawEmf(CanvasGfx(Canvas(bmp), null), bytes, 0f, 0f, 100f, 100f)
         bmp.recycle()
     }
 

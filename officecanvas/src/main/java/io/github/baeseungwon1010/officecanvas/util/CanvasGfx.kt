@@ -9,6 +9,7 @@ import io.github.baeseungwon1010.officecanvas.draw.Gfx
 import io.github.baeseungwon1010.officecanvas.draw.Shape
 import io.github.baeseungwon1010.officecanvas.draw.TextMeasure
 import io.github.baeseungwon1010.officecanvas.draw.TextStyle
+import io.github.baeseungwon1010.officecanvas.draw.forEachOp
 import io.github.baeseungwon1010.officecanvas.slide.OfficeFonts
 import io.github.baeseungwon1010.officecanvas.slide.SlideRenderer
 
@@ -60,6 +61,7 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
     override fun restore() { canvas.restore() }
     override fun translate(dx: Float, dy: Float) = canvas.translate(dx, dy)
     override fun scale(sx: Float, sy: Float) = canvas.scale(sx, sy)
+    override fun rotate(degrees: Float) = canvas.rotate(degrees)
     override fun clipRect(left: Float, top: Float, right: Float, bottom: Float) { canvas.clipRect(left, top, right, bottom) }
     override fun outside(left: Float, top: Float, right: Float, bottom: Float) = DeviceScale.outside(canvas, RectF(left, top, right, bottom))
     override fun pxPerUnit() = DeviceScale.pxPerUnit(canvas)
@@ -71,10 +73,13 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
     override fun fill(shape: Shape, argb: Int) =
         canvas.drawPath(path(shape), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb; style = Paint.Style.FILL })
 
-    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean) {
-        canvas.drawPath(path(shape), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean, roundCap: Boolean, dash: FloatArray?) {
+        val path = path(shape)
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = argb; style = Paint.Style.STROKE; strokeWidth = width
             if (roundJoin) strokeJoin = Paint.Join.ROUND
+            if (roundCap) strokeCap = Paint.Cap.ROUND
+            if (dash != null) pathEffect = DeviceScale.dashes(dash, DeviceScale.length(path))
         })
     }
 
@@ -120,6 +125,10 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
             is Shape.Poly -> {
                 for (i in shape.xs.indices) if (i == 0) moveTo(shape.xs[i], shape.ys[i]) else lineTo(shape.xs[i], shape.ys[i])
                 if (shape.closed) close()
+            }
+            is Shape.Path -> {
+                shape.forEachOp({ x, y -> moveTo(x, y) }, { x, y -> lineTo(x, y) }, { a, b, c, d, e, f -> cubicTo(a, b, c, d, e, f) }, { close() })
+                fillType = if (shape.evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
             }
         }
     }
