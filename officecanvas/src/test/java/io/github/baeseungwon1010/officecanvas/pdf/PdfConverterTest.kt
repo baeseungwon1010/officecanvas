@@ -293,6 +293,22 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `a line ending short of the others because the next word was too long for it goes on`() {
+        // The second line stops five ems short of the others: the next line's first word, wider than that, wrapped.
+        val text = StringBuilder("BT /F1 10 Tf\n")
+        fun line(y: Int, s: String) = text.append("1 0 0 1 72 $y Tm ($s) Tj\n")
+        line(700, "word ".repeat(19).trim()); line(688, "word ".repeat(17).trim())
+        line(676, "MMMMMMM " + "word ".repeat(16).trim()); line(664, "word word end.")
+        text.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val paras = Regex("<w:p>.*?</w:p>").findAll(xml).map { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p.value).joinToString("") { it.groupValues[1] }.trim() }
+            .filter { it.isNotEmpty() }.toList()
+        assertEquals(paras.toString(), 1, paras.size)
+    }
+
+    @Test
     fun `a little more space after a sentence's end than between lines starts a paragraph`() {
         // Lines 12 points apart, paragraphs 15: less than the space that sets paragraphs apart anywhere.
         val words = "word ".repeat(15)

@@ -819,7 +819,10 @@ internal object PdfLayout {
                 }
                 val shortPrev = if (rtl) prev.first().x0 - colLeft > rtlWord + size * 0.6 && prev.first().x0 > blockLeft + size * 0.5 || prev.first().x0 > blockLeft + size * 4
                     else wrapRight - prev.last().x1 > firstWord + size * 0.6 && (prev.last().x1 < blockRight - size * 0.5 || unwrapped && (prev.last().text.trimEnd().lastOrNull()?.let { it in STATEMENT_END } == true || mathy(prev) || mathy(row))) ||
-                    prev.last().x1 < blockRight - size * 4
+                    // Well short of the widest line, with room there for the next line's first word (a long one,
+                    // as Korean words are, wrapped to the next line; one as long as a line, a link or a rule of
+                    // underscores, says nothing).
+                    blockRight - prev.last().x1 > if (firstWord > size * 8) size * 4 else max(size * 4, firstWord + size * 0.6)
                 // A list item's next line starts under its text, past the label: still the item.
                 val hangs = !rtl && textAfterLabel(prev)?.let { abs(first.x0 - it) <= size * 0.6 } == true
                 val indented = if (rtl) row.last().x1 < blockRight - size * 0.8 && prev.last().x1 >= blockRight - size * 0.3
