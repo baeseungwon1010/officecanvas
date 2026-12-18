@@ -759,7 +759,7 @@ internal object PdfLayout {
 
     private fun paragraphs(
         lines: List<Line>, colLeft: Double, colRight: Double, rulings: List<Ruling>, wrapRight: Double = colRight,
-        fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect> = emptyList(), hyphens: Hyphens? = null
+        fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect> = emptyList(), hyphens: Hyphens? = null, inCell: Boolean = false
     ): List<Pair<ConvParagraph, Pair<Double, Double>>> {
         // Pieces of one line join it (the pieces of a line split at a wide gap, e.g. a tab).
         val rows = ArrayList<MutableList<Line>>()
@@ -774,6 +774,8 @@ internal object PdfLayout {
         val blockRight = rows.maxOf { r -> r.last().x1 }
         val pitches = rows.zipWithNext { a, b -> b.first().baseline - a.first().baseline }.filter { it > 0 }
         val typicalPitch = pitches.sorted().getOrNull(pitches.size / 2)
+        // Between the lines of a paragraph (in a block of short paragraphs most pitches are between them).
+        val tightPitch = rows.zipWithNext { a, b -> b.first().baseline - a.first().baseline to a.first().size }.filter { (p, s) -> p >= s }.minOfOrNull { it.first }
         // No line comes near the right edge the text could have run to: the widest line is no measure,
         // and a line ending a sentence or a statement there (a listing's) ended where it was ended. (Text
         // in a box drawn without lines wraps at its unseen edge: those lines run on.)
@@ -787,7 +789,12 @@ internal object PdfLayout {
                 val pf = prev.first()
                 val pitch = first.baseline - pf.baseline
                 val size = first.size
-                val bigGap = typicalPitch != null && pitch > typicalPitch * 1.35 && pitch > size * 1.6
+                val bigGap = typicalPitch != null && pitch > typicalPitch * 1.35 && pitch > size * 1.6 ||
+                    // A little more space than between lines (spacing after a paragraph) after a sentence's end,
+                    // neither line set taller by bigger text in it. (Not in a cell: its lines' pitch varies.)
+                    !inCell && tightPitch != null && pitch > tightPitch + max(1.5, size * 0.15) &&
+                    prev.last().text.trimEnd().lastOrNull()?.let { it in SENTENCE_END } == true &&
+                    (prev + row).all { l -> l.chars.all { it.size <= size * 1.15 } }
                 // The line before ended though this line's first word would have fitted after it.
                 // (A word ends at a space drawn or at a gap left for one.)
                 val word = ArrayList<PdfChar>()
@@ -1100,7 +1107,7 @@ internal object PdfLayout {
                 val placed = ArrayList<Pair<Double, ConvBlock>>()
                 for (b in blocks(inside)) {
                     var first = true
-                    for ((p, bounds) in paragraphs(b, cx0 + 1.5, cx1 - 1.5, rulings, hyphens = hyphens)) {
+                    for ((p, bounds) in paragraphs(b, cx0 + 1.5, cx1 - 1.5, rulings, hyphens = hyphens, inCell = true)) {
                         placed += bounds.first to (if (first) p.withSpaceBefore(0.0) else p).also { it.at = doubleArrayOf(cx0 + 1.5, bounds.first, cx1 - 1.5, bounds.second) }
                         first = false
                     }
@@ -1299,13 +1306,15 @@ internal object PdfLayout {
         return letters.first().font.bold && letters.last().font.bold && letters.count { it.font.bold } * 10 >= letters.size * 9
     }
 
-    /** What a line of prose or of code may end with where it ends by itself (Korean sentences end in 다, without a stop in lists). */
     /** Signs a formula is set with (not a hyphen or a slash: prose has those). */
-private const val MATH_SIGNS = "=≤≥≠≈→⇒∫∑∏√±∂∞"
-/** The characters a table of contents' leader is made of. */
-private const val LEADER_DOTS = ".·․‥…∙"
-private val ROMAN = Regex("[ivxlcdmIVXLCDM]{1,7}")
-private const val STATEMENT_END = ".;:!?{}()[]<>/。！？．다"
+    private const val MATH_SIGNS = "=≤≥≠≈→⇒∫∑∏√±∂∞"
+    /** The characters a table of contents' leader is made of. */
+    private const val LEADER_DOTS = ".·․‥…∙"
+    private val ROMAN = Regex("[ivxlcdmIVXLCDM]{1,7}")
+    /** What ends a sentence. */
+    private const val SENTENCE_END = ".?!。！？다"
+    /** What a line of prose or of code may end with where it ends by itself (Korean sentences end in 다, without a stop in lists). */
+    private const val STATEMENT_END = ".;:!?{}()[]<>/。！？．다"
 
     /** Most space between the boxes of a table drawn a box a cell. */
     private const val CELL_SPACING = 4.0
