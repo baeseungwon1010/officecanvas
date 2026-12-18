@@ -5,7 +5,7 @@ import io.github.baeseungwon1010.officecanvas.base.ByteSink
 import io.github.baeseungwon1010.officecanvas.base.ByteSource
 import io.github.baeseungwon1010.officecanvas.base.Pixels
 import io.github.baeseungwon1010.officecanvas.base.ZipArchive
-import io.github.baeseungwon1010.officecanvas.base.decodeJpeg
+import io.github.baeseungwon1010.officecanvas.base.decodePicture
 import io.github.baeseungwon1010.officecanvas.base.encodeJpeg
 import io.github.baeseungwon1010.officecanvas.base.rasterize
 import io.github.baeseungwon1010.officecanvas.docx.DocxParser
@@ -662,7 +662,7 @@ internal object DocConversion {
 
         /** The part of the picture [c] leaves, as PNG (JPEG from a JPEG where it can be encoded); null where it can't be decoded. */
         private fun cropped(raw: ByteArray, c: ImageCrop): Triple<ByteArray, Boolean, Pair<Int, Int>>? {
-            val px = decodeJpeg(raw, Limits.MAX_PIXELS) ?: return null
+            val px = decodePicture(raw, Limits.MAX_PIXELS) ?: return null
             val x0 = (c.left * px.width).toInt().coerceIn(0, px.width - 1); val y0 = (c.top * px.height).toInt().coerceIn(0, px.height - 1)
             val x1 = (px.width - c.right * px.width).toInt().coerceIn(x0 + 1, px.width); val y1 = (px.height - c.bottom * px.height).toInt().coerceIn(y0 + 1, px.height)
             val w = x1 - x0; val h = y1 - y0
@@ -679,7 +679,7 @@ internal object DocConversion {
             if (Metafile.isEmf(raw) || Metafile.isPlaceableWmf(raw)) return Triple(raw, false, 1 to 1)
             if (Metafile.isRawWmf(raw)) return Metafile.wmfFromRaw(raw)?.let { Triple(it, false, 1 to 1) }
             val bytes = if (raw.size > 4 && (raw[0] == 'I'.code.toByte() || raw[0] == 'M'.code.toByte()) && raw[1] == raw[0]) TiffDecoder.toBmp(raw) ?: return null else raw
-            val px = decodeJpeg(bytes, Limits.MAX_PIXELS) ?: return null
+            val px = decodePicture(bytes, Limits.MAX_PIXELS) ?: return null
             return Triple(PdfImages.png(px), true, px.width to px.height)
         }
     }

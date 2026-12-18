@@ -34,6 +34,15 @@ internal class Pixels(val width: Int, val height: Int, val argb: IntArray)
 /** A JPEG decoded, halved until it has at most [maxPixels]; null where the platform can't decode it, or it fails. */
 internal expect fun decodeJpeg(data: ByteArray, maxPixels: Long): Pixels?
 
+/** A picture of any kind decoded: by the platform where it can (Android's decodes most), else by the
+ *  library's own PNG, BMP and GIF readers (the browser's worker decodes only JPEG). */
+internal fun decodePicture(data: ByteArray, maxPixels: Long): Pixels? = decodeJpeg(data, maxPixels) ?: when {
+    Png.isPng(data) -> Png.decode(data, maxPixels)
+    Bmp.isBmp(data) -> Bmp.decode(data, maxPixels)
+    Bmp.isGif(data) -> Bmp.decodeGif(data, maxPixels)
+    else -> null
+}
+
 /** [p] as a JPEG (quality 90); null where the platform can't encode one. */
 internal expect fun encodeJpeg(p: Pixels): ByteArray?
 
