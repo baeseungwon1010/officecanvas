@@ -1,11 +1,10 @@
 package io.github.baeseungwon1010.officecanvas.hwpx
 
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Typeface
-import io.github.baeseungwon1010.officecanvas.slide.OfficeFonts
-import io.github.baeseungwon1010.officecanvas.slide.SlideRenderer
+import io.github.baeseungwon1010.officecanvas.draw.Gfx
+import io.github.baeseungwon1010.officecanvas.draw.OfficeFace
+import io.github.baeseungwon1010.officecanvas.draw.Shape
+import io.github.baeseungwon1010.officecanvas.draw.TextMeasure
+import io.github.baeseungwon1010.officecanvas.draw.TextStyle
 import kotlin.math.max
 
 /**
@@ -14,24 +13,30 @@ import kotlin.math.max
  * symbols upright, scripts at 70%, fractions centered on the math axis, and
  * delimiters stretched to what they enclose.
  *
- * Every box is measured in pixels at a given size; [draw] puts a laid-out box's
+ * Every box is measured with [measure] at a given size; [Box.draw] puts a laid-out box's
  * baseline at a point.
  */
-internal class EquationLayout(private val colorArgb: Int) {
+internal class EquationLayout(private val colorArgb: Int, private val measure: TextMeasure) {
 
     /** A laid-out piece: its advance, the room above and below its baseline, and
      *  how to draw it with its baseline at (x, y). */
-    class Box(val width: Float, val ascent: Float, val descent: Float, val draw: (Canvas, Float, Float) -> Unit) {
+    class Box(val width: Float, val ascent: Float, val descent: Float, val draw: (Gfx, Float, Float) -> Unit) {
         val height get() = ascent + descent
     }
 
-    private fun paint(size: Float, italic: Boolean, bold: Boolean): Paint =
-        Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            textSize = size.coerceIn(0.5f, 4000f)
-            color = colorArgb
-            typeface = SlideRenderer.fonts?.typeface(OfficeFonts.Kind.SERIF, bold, italic)
-                ?: Typeface.create(Typeface.SERIF, (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0))
-        }
+    private fun style(size: Float, italic: Boolean, bold: Boolean) =
+        TextStyle(OfficeFace.SERIF, serif = true, size = size.coerceIn(0.5f, 4000f), bold = bold, italic = italic, hinted = true)
+
+    /** [laid] fitted into a [w] x [h] box at [x], [y]: at most 125% of its size, centered, its baseline [baselinePercent] down the box. */
+    fun drawFitted(g: Gfx, laid: Box, x: Float, y: Float, w: Float, h: Float, baselinePercent: Int) {
+        if (laid.width <= 0f || laid.height <= 0f) return
+        val k = minOf(w / laid.width, h / laid.height, 1.25f).coerceAtLeast(0.2f)
+        g.save()
+        g.translate(x + (w - laid.width * k) / 2, y + h * baselinePercent / 100f)
+        g.scale(k, k)
+        laid.draw(g, 0f, 0f)
+        g.restore()
+    }
 
     fun layout(node: EqNode, size: Float, depth: Int = 0): Box {
         if (depth > 40) return empty()
@@ -53,13 +58,13 @@ internal class EquationLayout(private val colorArgb: Int) {
 
     private fun text(s: String, size: Float, italic: Boolean, bold: Boolean): Box {
         if (s.isEmpty()) return empty()
-        val p = paint(size, italic, bold)
+        val st = style(size, italic, bold)
         // Relations and binary operators get a little room on each side.
         val pad = if (s.length == 1 && s[0] in "=<>≤≥≠≈≡∼≃≅≪≫∈∉⊂⊃⊆⊇→←⇒⇐⇔↔+−±∓×÷·∗") size * 0.12f else 0f
-        val w = p.measureText(s)
+        val w = measure.measure(s, st)
         // An italic letter leans out past its advance; leave it that room.
         val lean = if (italic) size * 0.06f else 0f
-        return Box(w + 2 * pad + lean, size * 0.72f, size * 0.22f) { c, x, y -> c.drawText(s, x + pad, y, p) }
+        return Box(w + 2 * pad + lean, size * 0.72f, size * 0.22f) { c, x, y -> c.text(s, x + pad, y, st, colorArgb) }
     }
 
     private fun row(items: List<Box>): Box {
@@ -103,12 +108,11 @@ internal class EquationLayout(private val colorArgb: Int) {
         val a = axis(size)
         val asc = a + thick / 2 + gap + num.height
         val desc = (-a + thick / 2 + gap + den.height).coerceAtLeast(0f)
-        val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorArgb; strokeWidth = thick.coerceAtLeast(1f) }
         return Box(w, asc, desc) { c, x, y ->
             val barY = y - a
             num.draw(c, x + (w - num.width) / 2, barY - thick / 2 - gap - num.descent)
             den.draw(c, x + (w - den.width) / 2, barY + thick / 2 + gap + den.ascent)
-            if (n.line) c.drawLine(x + pad / 2, barY, x + w - pad / 2, barY, bar)
+            if (n.line) c.line(x + pad / 2, barY, x + w - pad / 2, barY, colorArgb, thick.coerceAtLeast(1f))
         }
     }
 
@@ -120,18 +124,12 @@ internal class EquationLayout(private val colorArgb: Int) {
         val sign = size * 0.55f + (index?.width ?: 0f) * 0.5f
         val asc = body.ascent + gap + thick
         val desc = body.descent
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorArgb; style = Paint.Style.STROKE; strokeWidth = thick; strokeJoin = Paint.Join.ROUND }
         return Box(sign + body.width + size * 0.1f, asc, desc) { c, x, y ->
             val top = y - asc + thick / 2
             val bottom = y + desc
-            val path = Path().apply {
-                moveTo(x + sign * 0.05f, y - (asc + desc) * 0.35f + desc)
-                lineTo(x + sign * 0.3f, y - (asc + desc) * 0.45f + desc)
-                lineTo(x + sign * 0.6f, bottom)
-                lineTo(x + sign, top)
-                lineTo(x + sign + body.width + size * 0.08f, top)
-            }
-            c.drawPath(path, p)
+            val xs = floatArrayOf(x + sign * 0.05f, x + sign * 0.3f, x + sign * 0.6f, x + sign, x + sign + body.width + size * 0.08f)
+            val ys = floatArrayOf(y - (asc + desc) * 0.35f + desc, y - (asc + desc) * 0.45f + desc, bottom, top, top)
+            c.stroke(Shape.Poly(xs, ys, closed = false), colorArgb, thick, roundJoin = true)
             index?.draw?.invoke(c, x, y - (asc + desc) * 0.5f + desc)
             body.draw(c, x + sign, y)
         }
@@ -182,13 +180,13 @@ internal class EquationLayout(private val colorArgb: Int) {
     /** [d] stretched vertically to cover [body] (never shorter than a plain one). */
     private fun delimiter(d: String, body: Box, size: Float): Box {
         if (d.isEmpty()) return Box(size * 0.05f, 0f, 0f) { _, _, _ -> }
-        val p = paint(size, italic = false, bold = false)
+        val st = style(size, italic = false, bold = false)
         val plainAsc = size * 0.78f
         val plainDesc = size * 0.24f
         val asc = max(plainAsc, body.ascent + size * 0.05f)
         val desc = max(plainDesc, body.descent + size * 0.05f)
         val stretch = (asc + desc) / (plainAsc + plainDesc)
-        val w = p.measureText(d) * (if (stretch > 1.5f) 1.15f else 1f) + size * 0.06f
+        val w = measure.measure(d, st) * (if (stretch > 1.5f) 1.15f else 1f) + size * 0.06f
         return Box(w, asc, desc) { c, x, y ->
             c.save()
             // Scale about the delimiter's middle so it spans [y - asc, y + desc].
@@ -196,7 +194,7 @@ internal class EquationLayout(private val colorArgb: Int) {
             val plainMid = (plainDesc - plainAsc) / 2
             c.translate(x + size * 0.03f, mid)
             c.scale(1f, stretch)
-            c.drawText(d, 0f, -plainMid, p)
+            c.text(d, 0f, -plainMid, st, colorArgb)
             c.restore()
         }
     }
@@ -235,13 +233,12 @@ internal class EquationLayout(private val colorArgb: Int) {
     private fun accent(n: EqNode.Accent, size: Float, depth: Int): Box {
         val body = layout(n.body, size, depth + 1)
         val thick = (size * 0.05f).coerceAtLeast(1f)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorArgb; strokeWidth = thick }
         if (n.under || n.mark == "‾") {
             val gap = size * 0.08f
             return Box(body.width, body.ascent + if (n.under) 0f else gap + thick, body.descent + if (n.under) gap + thick else 0f) { c, x, y ->
                 body.draw(c, x, y)
                 val ly = if (n.under) y + body.descent + gap else y - body.ascent - gap
-                c.drawLine(x, ly, x + body.width, ly, p)
+                c.line(x, ly, x + body.width, ly, colorArgb, thick)
             }
         }
         val mark = text(n.mark, size * 0.8f, italic = false, bold = false)

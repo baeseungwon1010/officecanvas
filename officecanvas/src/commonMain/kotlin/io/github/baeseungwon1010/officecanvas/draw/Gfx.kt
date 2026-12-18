@@ -1,7 +1,5 @@
 package io.github.baeseungwon1010.officecanvas.draw
 
-import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
-
 /** The faces with Office's metrics that the library bundles (Liberation and Carlito). */
 internal enum class OfficeFace {
     SANS, SERIF, MONO, CALIBRI;
@@ -27,10 +25,12 @@ internal enum class OfficeFace {
  * How a run of text is set: [office] when one of the bundled faces stands in for its font,
  * otherwise the platform's [serif] or sans-serif face; [size] in drawing units, [scaleX] its width
  * ratio and [spacing] the letter spacing in ems. A platform without a bold or italic face fakes it.
+ * [hinted] text may be fitted to the pixel grid where the platform does that (small equations stay crisp).
  */
 internal data class TextStyle(
     val office: OfficeFace?, val serif: Boolean, val size: Float, val bold: Boolean, val italic: Boolean,
-    val underline: Boolean = false, val strike: Boolean = false, val scaleX: Float = 1f, val spacing: Float = 0f
+    val underline: Boolean = false, val strike: Boolean = false, val scaleX: Float = 1f, val spacing: Float = 0f,
+    val hinted: Boolean = false
 )
 
 /** Text measured as it will be drawn. */
@@ -71,7 +71,7 @@ internal interface Gfx : TextMeasure {
     /** A rectangle filled edge to edge (no antialiasing): page, cell and text backgrounds. */
     fun fillRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int)
     fun fill(shape: Shape, argb: Int)
-    fun stroke(shape: Shape, argb: Int, width: Float)
+    fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean = false)
     fun strokeRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int, width: Float) = stroke(Shape.Rect(left, top, right, bottom), argb, width)
     fun line(x0: Float, y0: Float, x1: Float, y1: Float, argb: Int, width: Float)
     fun text(text: String, x: Float, y: Float, style: TextStyle, argb: Int)
@@ -81,7 +81,4 @@ internal interface Gfx : TextMeasure {
      * into [full] and clipped to [clip] (each left, top, right, bottom).
      */
     fun picture(key: Any?, bytes: () -> ByteArray?, full: FloatArray, clip: FloatArray)
-
-    /** [eq] typeset to fit its box at [x], [y] ([w] x [h] units), [sizePx] its font size in units. */
-    fun equation(eq: HwpxElement.Equation, x: Float, y: Float, w: Float, h: Float, sizePx: Float)
 }

@@ -342,14 +342,18 @@ internal object PageDrawer {
         for (el in d.content) drawElement(g, el, d.xHu, d.yHu + dy, pictures, scale, depth + 1)
     }
 
-    /** The equation fitted to the box Hangul saved, with the baseline where Hangul put it (see [Gfx.equation]). */
+    /**
+     * Typesets the equation at its base size and fits it to the box Hangul saved
+     * (Hangul's own metrics differ a little), with the baseline where Hangul put it.
+     */
     private fun drawEquation(g: Gfx, eq: HwpxElement.Equation, scale: Double) {
         val boxW = (eq.widthHu * scale).toFloat()
         val boxH = (eq.heightHu * scale).toFloat()
         if (boxW < 1f || boxH < 1f) return
         val x0 = (eq.xHu * scale).toFloat(); val y0 = (eq.yHu * scale).toFloat()
         if (g.outside(x0 - boxW, y0 - boxH, x0 + boxW * 2, y0 + boxH * 2)) return
-        g.equation(eq, x0, y0, boxW, boxH, (eq.sizeHu * scale).toFloat())
+        val layout = EquationLayout(eq.colorArgb, g)
+        layout.drawFitted(g, layout.layout(eq.tree ?: EquationParser.parse(eq.script), (eq.sizeHu * scale).toFloat()), x0, y0, boxW, boxH, eq.baselinePercent)
     }
 
     private fun drawImage(g: Gfx, image: HwpxElement.ImageEl, pictures: Pictures?, scale: Double) {

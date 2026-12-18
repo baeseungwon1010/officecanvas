@@ -9,9 +9,6 @@ import io.github.baeseungwon1010.officecanvas.draw.Gfx
 import io.github.baeseungwon1010.officecanvas.draw.Shape
 import io.github.baeseungwon1010.officecanvas.draw.TextMeasure
 import io.github.baeseungwon1010.officecanvas.draw.TextStyle
-import io.github.baeseungwon1010.officecanvas.hwpx.EquationLayout
-import io.github.baeseungwon1010.officecanvas.hwpx.EquationParser
-import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
 import io.github.baeseungwon1010.officecanvas.slide.OfficeFonts
 import io.github.baeseungwon1010.officecanvas.slide.SlideRenderer
 
@@ -19,7 +16,7 @@ import io.github.baeseungwon1010.officecanvas.slide.SlideRenderer
 internal object AndroidText : TextMeasure {
 
     /** A paint set for [style] (text paints are cheap to make, but a page makes thousands). */
-    fun paint(style: TextStyle): Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+    fun paint(style: TextStyle): Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or (if (style.hinted) 0 else Paint.LINEAR_TEXT_FLAG)).apply {
         textSize = style.size
         val face = typeface(style)
         typeface = face
@@ -74,8 +71,11 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
     override fun fill(shape: Shape, argb: Int) =
         canvas.drawPath(path(shape), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb; style = Paint.Style.FILL })
 
-    override fun stroke(shape: Shape, argb: Int, width: Float) {
-        canvas.drawPath(path(shape), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb; style = Paint.Style.STROKE; strokeWidth = width })
+    override fun stroke(shape: Shape, argb: Int, width: Float, roundJoin: Boolean) {
+        canvas.drawPath(path(shape), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = argb; style = Paint.Style.STROKE; strokeWidth = width
+            if (roundJoin) strokeJoin = Paint.Join.ROUND
+        })
     }
 
     override fun strokeRect(left: Float, top: Float, right: Float, bottom: Float, argb: Int, width: Float) =
@@ -110,19 +110,6 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
             canvas.restore()
             if (!kept) bitmap.recycle()
         }
-    }
-
-    /** Typeset at its base size and fitted to the box Hangul saved (Hangul's own metrics differ a little). */
-    override fun equation(eq: HwpxElement.Equation, x: Float, y: Float, w: Float, h: Float, sizePx: Float) {
-        val laid = EquationLayout(eq.colorArgb).layout(eq.tree ?: EquationParser.parse(eq.script), sizePx)
-        if (laid.width <= 0f || laid.height <= 0f) return
-        val k = minOf(w / laid.width, h / laid.height, 1.25f).coerceAtLeast(0.2f)
-        val baseline = y + h * eq.baselinePercent / 100f
-        canvas.save()
-        canvas.translate(x + (w - laid.width * k) / 2, baseline)
-        canvas.scale(k, k)
-        laid.draw(canvas, 0f, 0f)
-        canvas.restore()
     }
 
     private fun path(shape: Shape): Path = Path().apply {
