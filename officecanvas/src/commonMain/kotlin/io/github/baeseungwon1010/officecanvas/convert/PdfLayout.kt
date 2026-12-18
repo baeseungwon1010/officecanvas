@@ -813,7 +813,12 @@ internal object PdfLayout {
                 val bullet = BULLET.containsMatchIn(row.joinToString(" ") { spaced(it) })
                 // Code doesn't wrap: each line of a monospaced listing is its own.
                 val code = first.chars.first().font.monospace && pf.chars.first().font.monospace
-                val styleChange = abs(first.size - pf.size) > 0.6 || first.chars.first().font.bold != pf.chars.first().font.bold && first.chars.count { it.font.bold } * 2 > first.chars.size
+                // A heading set bold over or under text that isn't: a line all bold beside one that isn't; or a
+                // run-in heading, a line starting bold after a sentence's end. (Words made bold in a paragraph
+                // go on from the line before.)
+                val runIn = first.chars.first().font.bold && !pf.chars.first().font.bold && first.chars.count { it.font.bold } * 2 > first.chars.size &&
+                    prev.last().text.trimEnd().lastOrNull()?.let { it in STATEMENT_END } == true
+                val styleChange = abs(first.size - pf.size) > 0.6 || allBold(first)?.let { b -> allBold(pf)?.let { it != b } } == true || runIn
                 bigGap || shortPrev || indented || bullet || styleChange || code
             }
             if (start) groups += mutableListOf(row) else g!! += row
@@ -1238,6 +1243,14 @@ internal object PdfLayout {
             } else { out += v[i]; tol += 1.5; i++ }
         }
         return out to tol
+    }
+
+    /** Whether nearly all of a line's (a piece of one's) letters are bold, its first and last among them; null where
+     *  it has none. (Signs are often set in another font, without its weight.) */
+    private fun allBold(l: Line): Boolean? {
+        val letters = l.chars.filter { c -> c.text.any { it.isLetterOrDigit() } }
+        if (letters.isEmpty()) return null
+        return letters.first().font.bold && letters.last().font.bold && letters.count { it.font.bold } * 10 >= letters.size * 9
     }
 
     /** What a line of prose or of code may end with where it ends by itself (Korean sentences end in 다, without a stop in lists). */

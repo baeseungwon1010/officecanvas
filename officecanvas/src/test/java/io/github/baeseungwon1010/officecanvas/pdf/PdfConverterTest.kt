@@ -261,6 +261,32 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `a line starting with bold words goes on from the line before, a bold heading and a run-in one don't`() {
+        val text = StringBuilder("BT\n")
+        fun line(y: Int, vararg parts: Pair<String, String>) {
+            text.append("1 0 0 1 72 $y Tm ")
+            for ((font, s) in parts) text.append("/$font 10 Tf ($s) Tj ")
+            text.append("\n")
+        }
+        val fill = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr"
+        line(700, "F1" to "Who may use it and how: $fill who")
+        line(688, "F2" to "may read and write it, all set in bold", "F1" to " here.")
+        line(660, "F2" to "A Heading In Bold")
+        line(648, "F1" to "Text under it, $fill ending.")
+        line(636, "F2" to "Theorem 1.1: bold words", "F1" to " then a few.")
+        text.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text.toString(), mapOf("F1" to "Helvetica", "F2" to "Helvetica-Bold")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val paras = Regex("<w:p>.*?</w:p>").findAll(xml).map { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p.value).joinToString("") { it.groupValues[1] }.trim() }
+            .filter { it.isNotEmpty() }.toList()
+        assertTrue(paras.toString(), paras.any { it.startsWith("Who may use") && it.endsWith("in bold here.") })
+        assertTrue(paras.toString(), "A Heading In Bold" in paras)
+        assertTrue(paras.toString(), paras.any { it.startsWith("Text under it") && it.endsWith("ending.") })
+        assertTrue(paras.toString(), "Theorem 1.1: bold words then a few." in paras)
+    }
+
+    @Test
     fun `two ruled tables one over the other, their rules down a little apart, keep their own columns`() {
         // The tables' rules down lie less than a point apart, the lower table's first: they
         // aren't one rule (the upper table's would be taken by the lower one's and its cells joined).
