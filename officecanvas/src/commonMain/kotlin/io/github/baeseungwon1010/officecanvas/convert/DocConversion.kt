@@ -317,6 +317,11 @@ internal object DocConversion {
         return List(pages.size) { null }
     }
 
+    /** Pages with more parts than this keep their elements' order (ordering is quadratic). */
+    private const val MAX_ORDERED_PARTS = 400
+    /** How far a part may reach into the one below it and still be above it (overlapping borders). */
+    private const val ORDER_SLACK_HU = 200L
+
     private val DIGITS = Regex("\\d+")
 
     /** The text of a page's header (or footer), numbers as #, to find the one most pages have. */
@@ -328,6 +333,34 @@ internal object DocConversion {
     private fun inHeader(e: HwpxElement) = e.yHu + e.extentHu / 2 < 0
     private fun inFooter(p: HwpxPage, e: HwpxElement) = !inHeader(e) && p.bodyHeightHu > 0 && e.yHu + e.extentHu / 2 >= p.bodyHeightHu
     private fun outsideBody(p: HwpxPage, e: HwpxElement): Boolean = inHeader(e) || inFooter(p, e)
+
+    /**
+     * The body's elements in reading order: as the document has them, except that of two parts in the same
+     * column (overlapping across) the one wholly above comes first. Objects placed on the page are kept in
+     * the order they were made, not where they sit; text in other columns keeps its order. A part is an
+     * element, or lines running down in a row.
+     */
+    internal fun readingOrder(els: List<HwpxElement>): List<HwpxElement> {
+        val parts = ArrayList<MutableList<HwpxElement>>()
+        for (e in els) {
+            val last = parts.lastOrNull()?.lastOrNull()
+            if (e is HwpxElement.TextRun && last is HwpxElement.TextRun && e.yHu >= last.yHu) parts.last() += e else parts += mutableListOf(e)
+        }
+        if (parts.size < 2 || parts.size > MAX_ORDERED_PARTS) return els
+        class Box(val part: List<HwpxElement>, val left: Long, val right: Long, val top: Long, val bottom: Long)
+        val boxes = parts.mapTo(ArrayList()) { p ->
+            Box(p, p.minOf { it.xHu }, p.maxOf { it.xHu + it.widthHu }, p.minOf { it.yHu }, p.maxOf { it.yHu + it.extentHu })
+        }
+        fun above(a: Box, b: Box) = a.bottom <= b.top + ORDER_SLACK_HU && a.left < b.right && b.left < a.right
+        if (boxes.indices.none { i -> (i + 1 until boxes.size).any { j -> above(boxes[j], boxes[i]) } }) return els
+        val out = ArrayList<HwpxElement>(els.size)
+        while (boxes.isNotEmpty()) {
+            // The first in document order with nothing left above it.
+            val i = boxes.indices.firstOrNull { i -> boxes.none { it !== boxes[i] && above(it, boxes[i]) } } ?: 0
+            out += boxes.removeAt(i).part
+        }
+        return out
+    }
 
     /** One page put back together. */
     private class PageBuilder(
@@ -355,7 +388,7 @@ internal object DocConversion {
             val bodyH = if (page.bodyHeightHu > 0) page.bodyHeightHu else page.heightHu - 2 * page.bodyYHu
             val header = page.elements.filter { inHeader(it) }
             val footer = page.elements.filter { inFooter(page, it) }
-            val body = page.elements.filter { !outsideBody(page, it) }
+            val body = readingOrder(page.elements.filter { !outsideBody(page, it) })
             val blocks = blocks(body, bodyW, 0L, 0L, top = true)
             // (A header's and footer's lines from their own top: no space before them.)
             fun band(els: List<HwpxElement>): List<ConvParagraph> {

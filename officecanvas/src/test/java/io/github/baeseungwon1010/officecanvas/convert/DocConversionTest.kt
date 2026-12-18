@@ -5,8 +5,10 @@ import io.github.baeseungwon1010.officecanvas.DocumentConverter
 import io.github.baeseungwon1010.officecanvas.OfficeCanvasException
 import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
 import io.github.baeseungwon1010.officecanvas.base.MappedSource
+import io.github.baeseungwon1010.officecanvas.hwpx.CharStyle
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxPage
+import io.github.baeseungwon1010.officecanvas.hwpx.Span
 import io.github.baeseungwon1010.officecanvas.hwpx.extentHu
 import io.github.baeseungwon1010.officecanvas.hwpx.pageTexts
 import io.github.baeseungwon1010.officecanvas.metafile.Metafile
@@ -244,5 +246,17 @@ class DocConversionTest {
             val body = zip.getInputStream(zip.getEntry("word/document.xml")).readBytes().decodeToString()
             assertTrue("not in the body", !Regex("<w:t[^>]*>- 1 -</w:t>").containsMatchIn(body))
         }
+    }
+
+    @Test
+    fun `parts placed on the page are read top to bottom, columns in their order`() {
+        fun line(x: Long, y: Long, text: String) = HwpxElement.TextRun(x, y, 20000, 1000, listOf(Span(text, CharStyle())))
+        fun box(y: Long) = HwpxElement.ImageEl(0, y, 40000, 5000, null)
+        // A form made the other way up: a box at the bottom first, the title above it last.
+        val box = box(8000); val title = line(0, 1000, "title")
+        assertEquals(listOf(title, box), DocConversion.readingOrder(listOf(box, title)))
+        // Two columns: the second's lines are higher than the first's last, but beside it.
+        val columns = listOf(line(0, 0, "a"), line(0, 1500, "b"), line(25000, 0, "c"), line(25000, 1500, "d"))
+        assertEquals(columns, DocConversion.readingOrder(columns))
     }
 }
