@@ -174,6 +174,37 @@ class DocxParserTest {
         assertEquals(listOf(2743200L / 127, 1828800L / 127), stackedWidths(5, 3))
     }
 
+    @Test
+    fun `a table of contents without page numbers shows its headings' pages after dots`() {
+        fun entry(name: String, shown: String) = "<w:p><w:pPr><w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"7000\"/></w:tabs></w:pPr>" +
+            "<w:r><w:t>$name</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>" +
+            "<w:r><w:instrText xml:space=\"preserve\"> PAGEREF $name \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>" +
+            (if (shown.isEmpty()) "" else "<w:r><w:t>$shown</w:t></w:r>") + "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>"
+        val body = entry("Second", "") + entry("Third", "9") +
+            "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p><w:p><w:bookmarkStart w:id=\"0\" w:name=\"Second\"/><w:r><w:t>Heading two</w:t></w:r><w:bookmarkEnd w:id=\"0\"/></w:p>" +
+            "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p><w:p><w:bookmarkStart w:id=\"1\" w:name=\"Third\"/><w:r><w:t>Heading three</w:t></w:r><w:bookmarkEnd w:id=\"1\"/></w:p>"
+        val document = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document " +
+            "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>$body</w:body></w:document>"
+        val file = File.createTempFile("toc", ".docx").apply { deleteOnExit() }
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun put(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.encodeToByteArray()); zip.closeEntry() }
+            put("[Content_Types].xml", "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>")
+            put("_rels/.rels", "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"r1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>")
+            put("word/document.xml", document)
+        }
+        val doc = DocxParser.parse(file)
+        assertEquals(3, doc.pages.size)
+        val lines = doc.pages[0].elements.filterIsInstance<HwpxElement.TextRun>()
+        // Without a result Word would show, the page the heading is on; with one, that.
+        assertEquals("Second\t2", lines.first { it.text.startsWith("Second") }.text)
+        assertEquals("Third\t9", lines.first { it.text.startsWith("Third") }.text)
+        // The space up to the number is filled with dots.
+        assertEquals('.', lines.first().spans.first { it.tabHu != null }.leader)
+    }
+
     /** The widths of two pictures (2 and 3 inches wide, of relative heights [z1] and [z2]) in the order drawn. */
     private fun stackedWidths(z1: Int, z2: Int): List<Long> {
         fun anchor(n: Int, z: Int, widthEmu: Long) =

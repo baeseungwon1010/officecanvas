@@ -100,7 +100,9 @@ internal object PageDrawer {
             val y = baseline - span.style.script * style.size * 0.4f
             if (span.tabHu != null) {
                 span.inline?.let { drawInline(g, it, x, baseline, pictures, scale, depth) }
-                x += spanWidth(g, span, style, scale)
+                val w = spanWidth(g, span, style, scale)
+                span.leader?.let { leader(g, it, x, w, y, style, span.style.colorArgb) }
+                x += w
                 index += span.text.length
                 continue
             }
@@ -141,6 +143,14 @@ internal object PageDrawer {
 
     /** A span's background color behind [width] px of its text from [x], over the
      *  font's ascent and descent around [baseline]. */
+    /** A tab's space [width] wide at [x] filled with [c] (a table of contents' dots), up to a little before the text after it. */
+    private fun leader(g: Gfx, c: Char, x: Float, width: Float, baseline: Float, style: TextStyle, argb: Int) {
+        val one = g.measure(c.toString(), style)
+        if (one <= 0f) return
+        val n = ((width - one * 0.5f) / one).toInt().coerceIn(0, 2000)
+        if (n > 0) g.text(c.toString().repeat(n), x + width - one * 0.4f - n * one, baseline, style, argb)
+    }
+
     private fun background(g: Gfx, span: Span, style: TextStyle, x: Float, width: Float, baseline: Float) {
         val color = span.style.backgroundArgb ?: return
         g.fillRect(x, baseline + g.ascent(style), x + width, baseline + g.descent(style), color)

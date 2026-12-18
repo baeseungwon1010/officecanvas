@@ -70,10 +70,11 @@ internal data class CharStyle(
 
 /** A stretch of a line in one character style. */
 /** Styled text; a tab is a span of its own ("\t") with the width Hangul gave
- *  it ([tabHu]), since both formats save each tab's resulting width. An object
+ *  it ([tabHu]), since both formats save each tab's resulting width, and the
+ *  character filling it ([leader]: dots in a table of contents). An object
  *  set in the line like a character (an equation, a small picture) is a span
  *  too, [inline], taking its own width. */
-internal data class Span(val text: String, val style: CharStyle, val tabHu: Long? = null, val inline: HwpxElement? = null)
+internal data class Span(val text: String, val style: CharStyle, val tabHu: Long? = null, val inline: HwpxElement? = null, val leader: Char? = null)
 
 /** [piece] (which starts at [start] in its paragraph) as spans, each tab on its own
  *  with its saved width from [tabWidths] (by paragraph offset). */

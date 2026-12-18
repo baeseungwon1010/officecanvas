@@ -50,8 +50,9 @@ internal class TextFlow {
     }
 
     /** A tab stop [pos] from the column's left edge; text after it is set from
-     *  there (LEFT), centered on it, or ending at it (RIGHT). */
-    class TabStop(val pos: Long, val align: ParaAlign = ParaAlign.LEFT)
+     *  there (LEFT), centered on it, or ending at it (RIGHT). [leader]: the
+     *  character the space up to it is filled with. */
+    class TabStop(val pos: Long, val align: ParaAlign = ParaAlign.LEFT, val leader: Char? = null)
 
     /** A paragraph laid out from its own top: its lines (and objects set alone on
      *  theirs), where the next paragraph starts ([height]) and where its last line
@@ -140,8 +141,8 @@ internal class TextFlow {
             while (i < atoms.size && !atoms[i].lineBreak) {
                 var a = atoms[i]
                 if (a.stops != null) {
-                    val w = tabWidth(atoms, i, x + used, shape)
-                    a = Atom(listOf(Span("\t", a.spans[0].style, w.toLong())), w, 0f, a.height, line = a.line)
+                    val (w, leader) = tabWidth(atoms, i, x + used, shape)
+                    a = Atom(listOf(Span("\t", a.spans[0].style, w.toLong(), leader = leader)), w, 0f, a.height, line = a.line)
                 }
                 if (lineAtoms.isNotEmpty() && used + a.width - a.trailing > avail) break
                 // A word wider than a whole line is broken between its characters.
@@ -216,14 +217,14 @@ internal class TextFlow {
     /** The width of the tab at [i] starting [pos] from the column's left: to the
      *  next stop past it (the hanging indent's edge counts as one), or the next
      *  default stop; a centered or right stop leaves room for the text after it,
-     *  up to the next tab. */
-    private fun tabWidth(atoms: List<Atom>, i: Int, pos: Float, shape: ParaShape): Float {
+     *  up to the next tab; and what it is filled with. */
+    private fun tabWidth(atoms: List<Atom>, i: Int, pos: Float, shape: ParaShape): Pair<Float, Char?> {
         val tab = atoms[i]
         // The edge the other lines start at (a hanging indent's) is a stop too.
         val hang = shape.left + (-shape.indent).coerceAtLeast(0)
         val implicit = if (hang > pos + 1) listOf(TabStop(hang)) else emptyList()
         val stop = (tab.stops.orEmpty() + implicit).filter { it.pos > pos + 1 }.minByOrNull { it.pos }
-            ?: return (((pos / tab.defaultTab).toLong() + 1) * tab.defaultTab - pos).coerceAtLeast(0f)
+            ?: return (((pos / tab.defaultTab).toLong() + 1) * tab.defaultTab - pos).coerceAtLeast(0f) to null
         var follow = 0f
         var k = i + 1
         while (k < atoms.size && atoms[k].stops == null && !atoms[k].lineBreak) { follow += atoms[k].width; k++ }
@@ -232,7 +233,7 @@ internal class TextFlow {
             ParaAlign.RIGHT -> stop.pos - pos - follow
             ParaAlign.CENTER -> stop.pos - pos - follow / 2
             else -> stop.pos - pos
-        }.coerceAtLeast(0f)
+        }.coerceAtLeast(0f) to stop.leader
     }
 
     /** Hangul's line pitch: a percent of the text height, a fixed pitch, extra

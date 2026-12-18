@@ -64,10 +64,22 @@ internal object DocxParser {
 
     /** Stands for the document's page count in headers and footers until it is known. */
     private const val PAGE_COUNT_MARK = ''
+    private val PAGE_FIELD = Regex("(PAGE|NUMPAGES)([\\s\\\\].*)?", RegexOption.DOT_MATCHES_ALL)
+    private val PAGE_REF = Regex("^PAGEREF\\s+\"?([^\\s\"\\\\]+)", RegexOption.IGNORE_CASE)
+    /** What a tab's leader fills its space with. */
+    private val LEADERS = mapOf("dot" to '.', "middleDot" to '·', "hyphen" to '-', "underscore" to '_', "heavy" to '_')
 
     /** The document in [zip], which it keeps to read pictures from when they are drawn (closed through
      *  [HwpxDoc.resources]); on Android `DocxParser.parse(file)` opens the file. */
-    fun parse(zip: ZipArchive): HwpxDoc = Reader(zip).read().copy(resources = zip)
+    fun parse(zip: ZipArchive): HwpxDoc {
+        val first = Reader(zip)
+        val doc = first.read()
+        // Page references Word left without a result (a table of contents made by a program) show the
+        // page their bookmark came out on: known once the document is laid out, so it is laid out again.
+        val missing = first.emptyPageRefs.filter { it in first.bookmarkPages }
+        val out = if (missing.isEmpty()) doc else Reader(zip, first.bookmarkPages.filterKeys { it in missing }).read()
+        return out.copy(resources = zip)
+    }
 
     // ---- properties ---------------------------------------------------------
 
@@ -102,7 +114,7 @@ internal object DocxParser {
         val firstLine: Long? = null, val hanging: Long? = null,
         val before: Long? = null, val after: Long? = null, val line: Long? = null, val lineRule: String? = null,
         val contextual: Boolean? = null, val pageBreakBefore: Boolean? = null, val keepNext: Boolean? = null,
-        val numId: String? = null, val ilvl: Int? = null, val tabs: List<Pair<Long, String>>? = null,
+        val numId: String? = null, val ilvl: Int? = null, val tabs: List<Triple<Long, String, Char?>>? = null,
         val top: Line? = null, val bottom: Line? = null, val shade: Int? = null, val wordWrap: Boolean? = null,
         val style: String? = null, val leftBorder: Line? = null, val rightBorder: Line? = null
     ) {
@@ -125,10 +137,10 @@ internal object DocxParser {
             leftBorder ?: base.leftBorder, rightBorder ?: base.rightBorder
         )
 
-        private fun mergeTabs(base: List<Pair<Long, String>>?, own: List<Pair<Long, String>>?): List<Pair<Long, String>>? {
+        private fun mergeTabs(base: List<Triple<Long, String, Char?>>?, own: List<Triple<Long, String, Char?>>?): List<Triple<Long, String, Char?>>? {
             if (own == null) return base
             val cleared = own.filter { it.second == "clear" }.map { it.first }.toSet()
-            return (base.orEmpty().filter { (p, _) -> cleared.none { kotlin.math.abs(it - p) < 50 } } + own.filter { it.second != "clear" })
+            return (base.orEmpty().filter { (p, _, _) -> cleared.none { kotlin.math.abs(it - p) < 50 } } + own.filter { it.second != "clear" })
                 .sortedBy { it.first }
         }
     }
@@ -156,7 +168,12 @@ internal object DocxParser {
 
     // ---- reading ------------------------------------------------------------
 
-    private class Reader(val zip: ZipArchive) {
+    private class Reader(val zip: ZipArchive, private val pageRefs: Map<String, String> = emptyMap()) {
+        /** The page (as numbered) each bookmark in the body starts on. */
+        val bookmarkPages = HashMap<String, String>()
+        /** Bookmarks referred to by page reference fields that have no result. */
+        val emptyPageRefs = HashSet<String>()
+
         private val text = TextFlow()
         private val documentPath = "word/document.xml"
         private val docRels = zip.rels(documentPath)
@@ -483,6 +500,7 @@ internal object DocxParser {
                 val top = if (y == 0L && flow.page > 0 && !item.breakBefore && !laid.getOrNull(index - 1).let { it?.breakAfter == true }) -item.laid.lead else y
                 val (anchorY, next) = text.place(flow, item.laid, top, room)
                 y = next
+                for (name in item.bookmarks) bookmarkPages.getOrPut(name) { numberText(firstPageNumber + text.anchorPage, numberFormat) }
                 if (item.notes.isNotEmpty()) notesOn.getOrPut(text.anchorPage) { ArrayList() } += item.notes
                 for (f in item.floats) flow.put(text.anchorPage, f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, anchorY)), f.behind, f.z)
                 if (item.breakAfter) { flow.breakPage(); y = 0 }
@@ -641,6 +659,8 @@ internal object DocxParser {
             /** Floating objects placed on the page once the paragraph's place is known. */
             val floats: List<Floating> = emptyList()
         ) {
+            /** Bookmarks starting in it (in the body). */
+            var bookmarks: List<String> = emptyList()
             /** Footnotes referenced in it, laid out. */
             var notes: List<TextFlow.Laid> = emptyList()
         }
@@ -655,6 +675,7 @@ internal object DocxParser {
                 // text box's go with the table or paragraph holding it).
                 val from = out.size
                 fun takeNotes() {
+                    if (depth == 0 && out.size > from) out[from].bookmarks = bookmarksIn(b)
                     if (pageGeometry == null || pendingNotes.isEmpty() || out.size == from) return
                     out[from].notes = pendingNotes.toList()
                     pendingNotes.clear()
@@ -696,8 +717,8 @@ internal object DocxParser {
             var atoms = ArrayList<TextFlow.Atom>()
             var floats = ArrayList<Floating>()
             parts += atoms to floats
-            val tabs = props.tabs.orEmpty().map { (pos, align) ->
-                TextFlow.TabStop(pos, when (align) { "right", "end" -> ParaAlign.RIGHT; "center" -> ParaAlign.CENTER; else -> ParaAlign.LEFT })
+            val tabs = props.tabs.orEmpty().map { (pos, align, leader) ->
+                TextFlow.TabStop(pos, when (align) { "right", "end" -> ParaAlign.RIGHT; "center" -> ParaAlign.CENTER; else -> ParaAlign.LEFT }, leader)
             }
             // The list number (or bullet) and what follows it.
             level(props)?.let { lvl -> numberAtoms(props, lvl, markProps, tabs, breakNonLatin, atoms) }
@@ -825,6 +846,21 @@ internal object DocxParser {
             var instr = StringBuilder()
             var inResult = false
             var replaced = false
+            /** The bookmark a page reference being shown refers to, and whether it showed any text. */
+            var ref: String? = null
+            var refShown = false
+        }
+
+        /** A field showing the page's number or the number of pages ([instr] upper case). */
+        private fun isPageField(instr: String) = PAGE_FIELD.matches(instr)
+
+        /** The bookmark a PAGEREF field refers to; null for another field. */
+        private fun pageRef(instr: String): String? = PAGE_REF.find(instr.trim())?.groupValues?.get(1)
+
+        /** The bookmarks starting in [b] or in what it holds. */
+        private fun bookmarksIn(b: Element): List<String> {
+            val found = b.getElementsByTagNameNS(W, "bookmarkStart")
+            return (0 until minOf(found.length, 64)).mapNotNull { (found.item(it) as Element).wAttr("name")?.takeIf { n -> n.isNotEmpty() } }
         }
 
         /** The runs of a paragraph in order, through hyperlinks, content controls,
@@ -846,7 +882,7 @@ internal object DocxParser {
                     c.namespaceURI == NS_MC && c.localName == "AlternateContent" -> alternate(c)?.let { runsOf(it, depth + 1, visit) }
                     c.namespaceURI == W && c.localName == "fldSimple" -> {
                         val instr = c.wAttr("instr")?.trim()?.uppercase().orEmpty()
-                        if (instr.startsWith("PAGE") || instr.startsWith("NUMPAGES")) visit(c, RunItem.RUN) else runsOf(c, depth + 1, visit)
+                        if (isPageField(instr) || pageRef(instr)?.let { it in pageRefs } == true) visit(c, RunItem.RUN) else runsOf(c, depth + 1, visit)
                     }
                     c.namespaceURI == M && (c.localName == "oMath" || c.localName == "oMathPara") -> visit(c, RunItem.RUN)
                 }
@@ -885,7 +921,9 @@ internal object DocxParser {
                 val instr = r.wAttr("instr")?.trim()?.uppercase().orEmpty()
                 val rp = runPropsOf(props.style, runProps(r.child(W, "r")?.child(W, "rPr")))
                 val style = charStyle(rp)
-                text.addText(if (instr.startsWith("NUMPAGES")) "$PAGE_COUNT_MARK" else "$PAGE_NUMBER_MARK", style, breakNonLatin, out, singleLine(style, false))
+                val shown = pageRef(r.wAttr("instr").orEmpty())?.let { pageRefs[it] }
+                    ?: if (instr.startsWith("NUMPAGES")) "$PAGE_COUNT_MARK" else "$PAGE_NUMBER_MARK"
+                text.addText(shown, style, breakNonLatin, out, singleLine(style, false))
                 return
             }
             if (r.namespaceURI == M) { equation(r, props, breakNonLatin, out); return }
@@ -906,16 +944,26 @@ internal object DocxParser {
                         "separate" -> {
                             field.inResult = true
                             val instr = field.instr.toString().trim().uppercase()
-                            if (instr.startsWith("PAGE") || instr.startsWith("NUMPAGES")) {
+                            val ref = pageRef(field.instr.toString())
+                            if (isPageField(instr)) {
                                 field.replaced = true
                                 text.addText(if (instr.startsWith("NUMPAGES")) "$PAGE_COUNT_MARK" else "$PAGE_NUMBER_MARK", style, breakNonLatin, out, singleLine(style, false))
+                            } else if (ref != null) {
+                                val shown = pageRefs[ref]
+                                if (shown != null) { field.replaced = true; text.addText(shown, style, breakNonLatin, out, singleLine(style, false)) }
+                                else { field.ref = ref; field.refShown = false }
                             }
                         }
-                        "end" -> { if (field.depth > 0) field.depth--; field.inResult = false; field.replaced = false }
+                        "end" -> {
+                            if (field.depth > 0) field.depth--
+                            field.ref?.let { if (!field.refShown) emptyPageRefs += it }
+                            field.ref = null; field.inResult = false; field.replaced = false
+                        }
                     }
                     "instrText" -> if (field.depth > 0 && !field.inResult) field.instr.append(c.textContent)
                     "t" -> if (!skip) {
                         var t = c.textContent.replace('\n', ' ').replace('\r', ' ')
+                        if (t.isNotBlank()) field.refShown = true
                         if (rp.caps == true) t = t.uppercase()
                         t = fixSymbolText(t, face)
                         val hangul = t.any { TextFlow.isNonLatin(it) }
@@ -1384,7 +1432,7 @@ internal object DocxParser {
                 contextual = flag("contextualSpacing"), pageBreakBefore = flag("pageBreakBefore"), keepNext = flag("keepNext"),
                 numId = num?.child(W, "numId")?.wAttr("val"), ilvl = num?.child(W, "ilvl")?.wAttr("val")?.toIntOrNull(),
                 tabs = pPr.child(W, "tabs")?.children()?.filter { it.localName == "tab" }?.mapNotNull { tab ->
-                    tab.twips("pos")?.let { it to (tab.wAttr("val") ?: "left") }
+                    tab.twips("pos")?.let { Triple(it, tab.wAttr("val") ?: "left", LEADERS[tab.wAttr("leader")]) }
                 },
                 top = bdr?.child(W, "top")?.let { line(it) }?.takeIf { it.widthHu > 0 },
                 bottom = bdr?.child(W, "bottom")?.let { line(it) }?.takeIf { it.widthHu > 0 },
