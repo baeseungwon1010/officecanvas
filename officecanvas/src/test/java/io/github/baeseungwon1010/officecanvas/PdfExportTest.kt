@@ -115,6 +115,58 @@ class PdfExportTest {
     }
 
     @Test
+    fun `pictures come back as they went in, transparency and all`() {
+        val out = ByteBuilder()
+        val writer = PdfWriter(out)
+        // A drawing (few colors) with a soft edge, so it is kept losslessly with a soft mask.
+        val px = IntArray(64 * 48) { i -> val x = i % 64; val y = i / 64; (((x * 4) and 0xFF) shl 24) or (if ((x / 8 + y / 8) % 2 == 0) 0xC03020 else 0x2060A0) }
+        val id = writer.image(Pixels(64, 48, px))
+        val page = writer.page(100.0, 100.0)
+        page.image(id, doubleArrayOf(64.0, 0.0, 0.0, -48.0, 0.0, 48.0))
+        page.end()
+        writer.finish()
+        val doc = PdfDocument.open(out.toByteArray())
+        val xobjects = doc.resolve(doc.pages[0].resources!!["XObject"]) as io.github.baeseungwon1010.officecanvas.pdf.PdfDict
+        val image = doc.resolve(xobjects.map.values.first()) as io.github.baeseungwon1010.officecanvas.pdf.PdfStream
+        val rgb = doc.decode(image)!!.bytes
+        for (i in px.indices) {
+            val c = px[i]
+            assertEquals("pixel $i", c and 0xFFFFFF, ((rgb[i * 3].toInt() and 0xFF) shl 16) or ((rgb[i * 3 + 1].toInt() and 0xFF) shl 8) or (rgb[i * 3 + 2].toInt() and 0xFF))
+        }
+        val mask = doc.decode(doc.resolve(image.dict["SMask"]) as io.github.baeseungwon1010.officecanvas.pdf.PdfStream)!!.bytes
+        for (i in px.indices) assertEquals("alpha $i", px[i] ushr 24, mask[i].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `a JPEG drawn about its own size goes in as the file itself`() {
+        val bmp = android.graphics.Bitmap.createBitmap(120, 80, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(0xFF3366CC.toInt())
+        val jpeg = ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        val info = PdfWriter.JpegInfo.of(jpeg)!!
+        assertEquals(120 to 80, info.width to info.height)
+        assertEquals(3, info.components)
+        val out = ByteBuilder()
+        val writer = PdfWriter(out)
+        val page = writer.page(200.0, 200.0)
+        val canvas = PdfCanvas(writer, page, 200f, 200f, 2f)
+        io.github.baeseungwon1010.officecanvas.util.SafeBitmaps.Sources.collecting {
+            val (decoded, _) = io.github.baeseungwon1010.officecanvas.util.SafeBitmaps.decodeSized(jpeg, 120f, 80f)!!
+            canvas.drawBitmap(decoded, null, android.graphics.RectF(10f, 10f, 70f, 50f), null)
+        }
+        page.end()
+        writer.finish()
+        val bytes = out.toByteArray()
+        assertTrue("the JPEG file is in the PDF", (0..bytes.size - jpeg.size).any { at -> (jpeg.indices).all { bytes[at + it] == jpeg[it] } })
+        // Not JPEGs, or ones some readers can't show: CMYK, arithmetic coding.
+        assertEquals(null, PdfWriter.JpegInfo.of(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)))
+        val arithmetic = jpeg.copyOf().also { j -> val at = (2 until j.size - 1).first { j[it] == 0xFF.toByte() && j[it + 1] == 0xC0.toByte() }; j[at + 1] = 0xC9.toByte() }
+        assertEquals(null, PdfWriter.JpegInfo.of(arithmetic))
+        val cmyk = jpeg.copyOf().also { j -> val at = (2 until j.size - 1).first { j[it] == 0xFF.toByte() && j[it + 1] == 0xC0.toByte() }; j[at + 9] = 4 }
+        assertEquals(4, PdfWriter.JpegInfo.of(cmyk)!!.components)
+        assertEquals(null, PdfWriter(ByteBuilder()).jpeg(cmyk))
+    }
+
+    @Test
     fun `numbers are written short and exact`() {
         assertEquals("0", PdfWriter.fmt(0.0001, 2))
         assertEquals("-1.5", PdfWriter.fmt(-1.5, 3))

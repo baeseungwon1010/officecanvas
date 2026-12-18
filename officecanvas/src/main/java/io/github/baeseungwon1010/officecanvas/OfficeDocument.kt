@@ -7,6 +7,7 @@ import android.os.Build
 import io.github.baeseungwon1010.officecanvas.base.ByteSink
 import io.github.baeseungwon1010.officecanvas.pdf.PdfWriter
 import io.github.baeseungwon1010.officecanvas.util.PdfCanvas
+import io.github.baeseungwon1010.officecanvas.util.SafeBitmaps
 import java.io.Closeable
 import java.io.OutputStream
 
@@ -120,11 +121,15 @@ class OfficeDocument internal constructor(
         require(dpi in 36..1200) { "dpi must be 36..1200, was $dpi" }
         if (Build.VERSION.SDK_INT < 26) throw UnsupportedOperationException("writing a PDF needs Android 8.0 (API 26)")
         val writer = PdfWriter(ByteSink { b, off, len -> output.write(b, off, len) })
-        for (i in 0 until pageCount) {
-            val w = pageWidthPt(i); val h = pageHeightPt(i)
-            val page = writer.page(w.toDouble(), h.toDouble())
-            drawPage(i, PdfCanvas(writer, page, w, h, dpi / 72f))
-            page.end()
+        // Pictures decoded before (for the screen) are decoded again, so their files are known.
+        pages.clearPictures()
+        SafeBitmaps.Sources.collecting {
+            for (i in 0 until pageCount) {
+                val w = pageWidthPt(i); val h = pageHeightPt(i)
+                val page = writer.page(w.toDouble(), h.toDouble())
+                drawPage(i, PdfCanvas(writer, page, w, h, dpi / 72f))
+                page.end()
+            }
         }
         writer.finish()
         output.flush()

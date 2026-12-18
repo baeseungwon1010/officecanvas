@@ -282,6 +282,13 @@ internal class PdfCanvas(
     }
 
     private fun picture(bitmap: Bitmap): Int {
+        // The JPEG the picture came from, when it isn't far bigger than the picture drawn: smaller
+        // than the picture encoded again, and no second loss.
+        SafeBitmaps.Sources.of(bitmap)?.let { file ->
+            val info = PdfWriter.JpegInfo.of(file)
+            val drawn = bitmap.width.toLong() * bitmap.height
+            if (info != null && (info.width.toLong() * info.height <= drawn * 4 || file.size <= drawn / 3)) writer.jpeg(file)?.let { return it }
+        }
         val b = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
         val px = IntArray(b.width * b.height)
         b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)

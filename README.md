@@ -89,7 +89,7 @@ OfficeCanvas.toPdf(context, File(dir, "report.hwp"), File(dir, "report.pdf"))   
 A page of the PDF for each page or slide, each the size it is in the document, drawn by the same code that draws the bitmaps:
 
 - Text stays text: each character is set in the outline of the font that draws it on the device (fallback fonts included) with its character beside it, so it can be searched and copied and looks the same in any viewer without the font files.
-- Lines and shapes stay vectors. Pictures go in at up to `dpi` (default 200) dots per inch, as JPEG when they look like photographs, and a picture on many pages once.
+- Lines and shapes stay vectors. A JPEG drawn about its own size goes in as the file itself; other pictures at up to `dpi` (default 200) dots per inch, as JPEG when they look like photographs and losslessly otherwise, and a picture on many pages once.
 - What PDF has no plain way to say, gradients and soft shadows, goes in as a picture of just that part.
 - Needs Android 8.0 (API 26). It runs on the calling thread and holds one page at a time.
 

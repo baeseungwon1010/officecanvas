@@ -128,6 +128,8 @@ internal object SlideRenderer {
             }
         }
 
+        override fun clearPictures() = pictures.clear()
+
         override fun close() {
             pictures.clear()
             texts.clear()

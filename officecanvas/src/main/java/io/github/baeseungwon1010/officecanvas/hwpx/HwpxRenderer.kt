@@ -89,6 +89,8 @@ internal object HwpxRenderer {
             }
         }
 
+        override fun clearPictures() = pictures.clear()
+
         override fun close() {
             pictures.clear()
             zip?.close()

@@ -129,7 +129,10 @@ internal class PdfWriter(private val out: ByteSink) {
         for (c in p.argb) if (c ushr 24 != 0xFF) { alpha = true; break }
         val smask = if (alpha) {
             val a = ByteArray(w * h) { (p.argb[it] ushr 24).toByte() }
-            reserve().also { stream(it, "/Type /XObject /Subtype /Image /Width $w /Height $h /ColorSpace /DeviceGray /BitsPerComponent 8", a, compress = true) }
+            reserve().also {
+                rawStream(it, "/Type /XObject /Subtype /Image /Width $w /Height $h /ColorSpace /DeviceGray /BitsPerComponent 8" +
+                    " /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /Columns $w >>", Deflate.deflate(predict(a, w, h, 1), zlib = true))
+            }
         } else 0
         val obj = reserve()
         val dict = "/Type /XObject /Subtype /Image /Width $w /Height $h /ColorSpace /DeviceRGB /BitsPerComponent 8" +
@@ -141,14 +144,62 @@ internal class PdfWriter(private val out: ByteSink) {
             val rgb = ByteArray(w * h * 3)
             var o = 0
             for (c in p.argb) { rgb[o] = (c shr 16).toByte(); rgb[o + 1] = (c shr 8).toByte(); rgb[o + 2] = c.toByte(); o += 3 }
-            val flate = Deflate.deflate(rgb, zlib = true)
-            // A screenshot or a smooth drawing that doesn't compress (over 4 bits a pixel): a JPEG if it is far smaller.
-            if (!photo && flate.size > w * h / 2) jpeg = encodeJpeg(opaque(p, alpha))?.takeIf { it.size * 3 < flate.size }
+            val flate = Deflate.deflate(predict(rgb, w, h, 3), zlib = true)
+            // A screenshot or a smooth drawing that doesn't compress well (over 1.5 bits a pixel): a JPEG if it is far smaller.
+            if (!photo && flate.size.toLong() * 16 > w.toLong() * h * 3) jpeg = encodeJpeg(opaque(p, alpha))?.takeIf { it.size * 3 < flate.size }
             if (jpeg != null) stream(obj, "$dict /Filter /DCTDecode", jpeg, compress = false)
-            else rawStream(obj, "$dict /Filter /FlateDecode", flate)
+            else rawStream(obj, "$dict /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /Columns $w >>", flate)
         }
         images[key] = obj
         return obj
+    }
+
+    /**
+     * The JPEG file [data] as a picture, written as it is, or null when it is not one every reader
+     * shows: 8-bit baseline or progressive Huffman, gray or color (CMYK and arithmetic coding
+     * need care some readers lack). [JpegInfo.of] reads its size.
+     */
+    fun jpeg(data: ByteArray): Int? {
+        check(!finished) { "the PDF is finished" }
+        val info = JpegInfo.of(data) ?: return null
+        if (info.components != 1 && info.components != 3) return null
+        val key = ImageKey(info.width, -info.height, hash(data))
+        images[key]?.let { return it }
+        val obj = reserve()
+        val space = if (info.components == 1) "/DeviceGray" else "/DeviceRGB"
+        rawStream(obj, "/Type /XObject /Subtype /Image /Width ${info.width} /Height ${info.height} /ColorSpace $space /BitsPerComponent 8 /Filter /DCTDecode", data)
+        images[key] = obj
+        return obj
+    }
+
+    /** A JPEG's size and color components, from its frame header. */
+    class JpegInfo(val width: Int, val height: Int, val components: Int) {
+        companion object {
+            fun of(d: ByteArray): JpegInfo? {
+                if (d.size < 4 || d[0] != 0xFF.toByte() || d[1] != 0xD8.toByte()) return null
+                var i = 2
+                while (i + 4 <= d.size) {
+                    if (d[i] != 0xFF.toByte()) return null
+                    val m = d[i + 1].toInt() and 0xFF
+                    if (m == 0xFF) { i++; continue }
+                    if (m == 0xD8 || m in 0xD0..0xD7 || m == 0x01) { i += 2; continue }
+                    if (m == 0xD9 || m == 0xDA) return null
+                    val len = ((d[i + 2].toInt() and 0xFF) shl 8) or (d[i + 3].toInt() and 0xFF)
+                    if (len < 2) return null
+                    if (m in 0xC0..0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+                        // Only baseline, extended and progressive Huffman frames.
+                        if (m != 0xC0 && m != 0xC1 && m != 0xC2) return null
+                        if (i + 10 > d.size || d[i + 4].toInt() != 8) return null
+                        val h = ((d[i + 5].toInt() and 0xFF) shl 8) or (d[i + 6].toInt() and 0xFF)
+                        val w = ((d[i + 7].toInt() and 0xFF) shl 8) or (d[i + 8].toInt() and 0xFF)
+                        val c = d[i + 9].toInt() and 0xFF
+                        return if (w > 0 && h > 0) JpegInfo(w, h, c) else null
+                    }
+                    i += 2 + len
+                }
+                return null
+            }
+        }
     }
 
     private data class ImageKey(val w: Int, val h: Int, val hash: Long)
@@ -376,6 +427,54 @@ internal class PdfWriter(private val out: ByteSink) {
         private fun opaque(p: Pixels, alpha: Boolean): Pixels {
             if (!alpha) return p
             return Pixels(p.width, p.height, IntArray(p.argb.size) { p.argb[it] or (0xFF shl 24) })
+        }
+
+        private fun hash(a: ByteArray): Long {
+            var h = -0x340d631b7bdddcdbL
+            for (v in a) { h = (h xor (v.toLong() and 0xFF)) * 0x100000001b3L }
+            return h
+        }
+
+        /**
+         * [data] ([w] x [h] samples of [n] bytes) as PNG rows, each led by the filter that leaves
+         * the smallest differences (the usual heuristic): drawings and screenshots deflate to a
+         * fraction of their plain rows.
+         */
+        internal fun predict(data: ByteArray, w: Int, h: Int, n: Int): ByteArray {
+            val row = w * n
+            val out = ByteArray((row + 1) * h)
+            val trial = Array(5) { ByteArray(row) }
+            val zero = ByteArray(row)
+            val cur = ByteArray(row)
+            var prev = zero
+            for (y in 0 until h) {
+                data.copyInto(cur, 0, y * row, y * row + row)
+                val sums = LongArray(5)
+                for (x in 0 until row) {
+                    val c = cur[x].toInt() and 0xFF
+                    val left = if (x >= n) cur[x - n].toInt() and 0xFF else 0
+                    val up = prev[x].toInt() and 0xFF
+                    val ul = if (x >= n) prev[x - n].toInt() and 0xFF else 0
+                    val pp = left + up - ul
+                    val pa = abs(pp - left); val pb = abs(pp - up); val pc = abs(pp - ul)
+                    val paeth = if (pa <= pb && pa <= pc) left else if (pb <= pc) up else ul
+                    val v0 = c; val v1 = (c - left) and 0xFF; val v2 = (c - up) and 0xFF
+                    val v3 = (c - ((left + up) ushr 1)) and 0xFF; val v4 = (c - paeth) and 0xFF
+                    trial[0][x] = v0.toByte(); trial[1][x] = v1.toByte(); trial[2][x] = v2.toByte(); trial[3][x] = v3.toByte(); trial[4][x] = v4.toByte()
+                    sums[0] += if (v0 < 128) v0 else 256 - v0
+                    sums[1] += if (v1 < 128) v1 else 256 - v1
+                    sums[2] += if (v2 < 128) v2 else 256 - v2
+                    sums[3] += if (v3 < 128) v3 else 256 - v3
+                    sums[4] += if (v4 < 128) v4 else 256 - v4
+                }
+                var best = 0
+                for (f in 1..4) if (sums[f] < sums[best]) best = f
+                val o = y * (row + 1)
+                out[o] = best.toByte()
+                trial[best].copyInto(out, o + 1)
+                prev = if (prev === zero) cur.copyOf() else cur.copyInto(prev)
+            }
+            return out
         }
 
         /** A 64-bit FNV-1a hash of [a]. */

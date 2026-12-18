@@ -42,14 +42,33 @@ internal object SafeBitmaps {
         } catch (e: OutOfMemoryError) {
             null
         } ?: return null
+        if (bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) Sources.note(bmp, bytes)
         var largest = sample == 1 || (w / (sample / 2)) * (h / (sample / 2)) > MAX_PIXELS
         while (bmp.width >= tw * 2 && bmp.height >= th * 2 && bmp.width > 2 && bmp.height > 2) {
             val half = Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true)
-            if (half !== bmp) bmp.recycle()
+            if (half !== bmp) { Sources.moved(bmp, half); bmp.recycle() }
             bmp = half
             largest = false
         }
         return bmp to largest
+    }
+
+    /**
+     * The JPEG files pictures were decoded from, kept while a PDF is written ([collecting]) so the
+     * PDF can carry the file itself rather than the picture encoded again. Weak on the bitmaps.
+     */
+    object Sources {
+        private val current = ThreadLocal<java.util.WeakHashMap<Bitmap, ByteArray>?>()
+
+        fun <T> collecting(block: () -> T): T {
+            val before = current.get()
+            current.set(java.util.WeakHashMap())
+            try { return block() } finally { current.set(before) }
+        }
+
+        fun note(bitmap: Bitmap, jpeg: ByteArray) { current.get()?.put(bitmap, jpeg) }
+        fun moved(from: Bitmap, to: Bitmap) { current.get()?.let { m -> m.remove(from)?.let { m[to] = it } } }
+        fun of(bitmap: Bitmap): ByteArray? = current.get()?.get(bitmap)
     }
 
     /** Decodes with only the pixel budget, when the drawn size isn't known. */

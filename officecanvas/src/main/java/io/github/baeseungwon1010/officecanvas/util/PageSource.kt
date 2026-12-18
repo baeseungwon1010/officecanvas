@@ -20,6 +20,9 @@ internal interface PageSource : Closeable {
     /** Draws page [index] in reference pixels under the canvas's matrix and clip. */
     fun drawRef(canvas: Canvas, index: Int)
 
+    /** Drops the decoded pictures kept between draws. */
+    fun clearPictures() {}
+
     /** The bitmap size of page [index] with [longSidePx] on its longer side. */
     fun renderSize(index: Int, longSidePx: Int): Pair<Int, Int>
 
