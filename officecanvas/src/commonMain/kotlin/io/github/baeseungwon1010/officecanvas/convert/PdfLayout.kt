@@ -180,7 +180,11 @@ internal object PdfLayout {
                 when (item) {
                     is Item.Text -> {
                         // Text wraps at the column's edge, or before whatever stands to its right.
-                        val wrap = items.filter { o -> o !== item && o.x0 >= item.x1 - 1 && o.y0 < item.y1 && o.y1 > item.y0 }.minOfOrNull { it.x0 - 4 } ?: x1
+                        val beside = items.filter { o -> o !== item && o.x0 >= item.x1 - 1 && o.y0 < item.y1 && o.y1 > item.y0 }.minOfOrNull { it.x0 - 4 } ?: x1
+                        // In a shaded box, at the box's edge less as much padding as before the text on the left.
+                        val box = fills.filter { f -> f.x <= item.x0 + 1 && f.x + f.w >= item.x1 - 1 && f.y <= item.y0 + 2 && f.y + f.h >= item.y1 - 2 && f.x + f.w < beside }
+                            .minByOrNull { it.w * it.h }
+                        val wrap = box?.let { it.x + it.w - (item.x0 - it.x).coerceIn(1.5, 12.0) } ?: beside
                         val paras = paragraphs(item.lines, x0, x1, rulings, maxOf(wrap, item.x1), fills)
                         var first = true
                         for ((para, bounds) in paras) {

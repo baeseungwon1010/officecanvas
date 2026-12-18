@@ -261,6 +261,20 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `text in a shaded box wraps at the box's edge`() {
+        // Ending short of the page's text but at the box's edge, the first line runs on.
+        val text = "0.9 g 60 676 280 40 re f 0 g BT /F1 10 Tf " +
+            "1 0 0 1 72 700 Tm (Lorem ipsum dolor sit amet, these are the words) Tj " +
+            "1 0 0 1 72 688 Tm (consectetur adipiscing words that go on in the box.) Tj " +
+            "1 0 0 1 72 600 Tm (${"Outside the box, a line that runs all the way to the margin, all the way there.".padEnd(100, '.')}) Tj ET"
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text, mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val paras = Regex("<w:p>.*?</w:p>").findAll(xml).map { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p.value).joinToString("") { it.groupValues[1] }.trim() }.toList()
+        assertTrue(paras.toString(), paras.any { it.startsWith("Lorem") && it.endsWith("in the box.") })
+    }
+
+    @Test
     fun `a table of contents' dots become a right tab's leader, each entry a paragraph`() {
         val text = StringBuilder("BT /F1 10 Tf\n")
         val dots = ".".repeat(70)
