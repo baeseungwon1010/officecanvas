@@ -294,6 +294,15 @@ internal class PdfWriter(private val out: ByteSink) {
             ascii(content, if (evenOdd) "f*\n" else "f\n")
         }
 
+        /** Strokes the path built in [argb], [width] wide, with square ends and mitered (or [round]) corners. */
+        fun stroke(argb: Int, width: Double, round: Boolean = false) {
+            setAlpha(argb ushr 24)
+            num(content, ((argb shr 16) and 0xFF) / 255.0, 3); content.write(' '.code)
+            num(content, ((argb shr 8) and 0xFF) / 255.0, 3); content.write(' '.code)
+            num(content, (argb and 0xFF) / 255.0, 3); ascii(content, " RG ")
+            num(content, width, 3); ascii(content, if (round) " w 1 j S\n" else " w 0 j S\n")
+        }
+
         /** Makes the path built the clip, within the one already set. */
         fun clip(evenOdd: Boolean) = ascii(content, if (evenOdd) "W* n\n" else "W n\n")
 

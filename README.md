@@ -4,7 +4,7 @@ Office and Hangul documents on Android, and PDFs back into editable documents, i
 
 - **Render** PowerPoint (`.pptx`, `.ppt`), Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents to Android `Bitmap`s, draw any part of a page at any zoom, or write them as PDFs with text that can be searched and copied.
 - **Convert** PDFs into Word (`.docx`) and Hangul (`.hwpx`, `.hwp`) documents with paragraphs, tables, pictures, headers and footers rebuilt, and Word and Hangul documents into one another.
-- **In the browser**: the converter also runs as WebAssembly. Try it at [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/); files never leave the browser.
+- **In the browser**: the converters, and Word and Hangul documents to PDF, also run as WebAssembly. Try it at [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/); files never leave the browser.
 
 ![Slides rendered by OfficeCanvas next to LibreOffice's rendering of the same .ppt](docs/images/ppt_vs_libreoffice.png)
 
@@ -130,7 +130,9 @@ On 69 real Hangul documents converted to Word, 99.8 % of the text comes out in o
 
 ### In the browser
 
-The converter is common Kotlin code built for WebAssembly as well. `./gradlew :web:site` builds the page in `web/build/site` (the page, a worker and the module, about 270 KB compressed); it needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). Pages are kept to one page there too, with the Word layout measuring text with the browser's own fonts: on 40 real PDFs (607 pages) every converted file has the PDF's page count, against 35 without it. Vector drawings are drawn with the browser's OffscreenCanvas, and JPEGs that must be decoded (CMYK, or with a soft mask) with the library's own decoder. Word and Hangul documents convert into one another there too. Document rendering is Android only for now.
+The converter is common Kotlin code built for WebAssembly as well. `./gradlew :web:site` builds the page in `web/build/site` (the page, a worker and the module, about 270 KB compressed); it needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). Pages are kept to one page there too, with the Word layout measuring text with the browser's own fonts: on 40 real PDFs (607 pages) every converted file has the PDF's page count, against 35 without it. Vector drawings are drawn with the browser's OffscreenCanvas, and JPEGs that must be decoded (CMYK, or with a soft mask) with the library's own decoder. Word and Hangul documents convert into one another there too.
+
+Word and Hangul documents become PDFs in the browser as well (`DocumentConverter.toPdf`, the page's "PDF" button), drawn by the same page drawing code as on Android. Text is set in the browser's own fonts and stays searchable text: the browser gives no glyph outlines, so each glyph is drawn large once and its outline traced back from the drawing, within a few thousandths of an em of the font's own. Lines, shapes and equations are vectors; PNG, JPEG, BMP and GIF pictures are decoded by the library (Windows metafiles are left out there). Slides are drawn on Android only.
 
 ### Files from other people
 
@@ -256,7 +258,7 @@ OfficeCanvas는 PPTX·PPT·DOCX·HWPX·HWP 문서를 안드로이드 기기 안�
 - **PDF로 저장**: `OfficeCanvas.toPdf`가 문서를 같은 그리기 코드로 PDF에 씁니다. 글자는 검색·복사되는 글자로, 선과 도형은 벡터로, 그림은 200dpi까지 들어갑니다(Android 8.0 이상).
 - **PDF 변환**: `PdfConverter.convert`가 글자를 글꼴의 인코딩으로 읽고 줄·문단·표(병합된 칸과 테두리 포함)·그림·머리말과 꼬리말을 다시 짜서 DOCX·HWPX·HWP로 씁니다.
 - **Word ↔ 한글 변환**: `DocumentConverter.convert`가 DOCX·HWPX·HWP를 서로 바꿉니다. 문단 모양, 표, 그림, 도형과 수식(그림으로), 머리말·꼬리말과 쪽 번호를 옮기고, 저절로 넘어간 쪽은 이어 쓰고 문서가 나눈 쪽은 나눕니다.
-- **웹**: 같은 변환기가 브라우저에서도 돕니다. [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/)에서 써 볼 수 있고, 파일은 브라우저 밖으로 나가지 않습니다.
+- **웹**: 같은 변환기와 Word·한글 문서의 PDF 저장이 브라우저에서도 돕니다. [baeseungwon1010.github.io/officecanvas](https://baeseungwon1010.github.io/officecanvas/)에서 써 볼 수 있고, 파일은 브라우저 밖으로 나가지 않습니다. PDF의 글자는 브라우저의 글꼴로 쓰고, 검색·복사되는 글자로 들어갑니다.
 - **설치**: JitPack 저장소를 추가하고 `com.github.baeseungwon1010:officecanvas:0.6.0`을 의존성으로 넣습니다. 암호가 걸린 문서와 배포용 문서는 열 수 없습니다.
 - **라이선스**: CC BY-ND 4.0. 상업적 용도를 포함해 누구나 무료로 쓸 수 있고(출처 표시), 수정하거나 옮긴 판을 배포하려면 작성자의 허락이 필요합니다. 수정하지 않은 라이브러리를 앱에 넣어 쓰는 것은 2차 저작물이 아닙니다.
 

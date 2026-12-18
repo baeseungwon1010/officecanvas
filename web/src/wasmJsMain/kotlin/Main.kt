@@ -64,14 +64,14 @@ fun convertPdf(pdf: JsAny, format: String): JsAny {
 
 /**
  * A document (Uint8Array: a PDF, .docx, .hwpx or .hwp) converted into [format], as [convertPdf]
- * does a PDF; or, when it can't be, the reason as a string.
+ * does a PDF, or a Word or Hangul document into "pdf"; or, when it can't be, the reason as a string.
  */
 @OptIn(kotlin.js.ExperimentalJsExport::class)
 @JsExport
 fun convertDocument(input: JsAny, format: String): JsAny {
-    val f = when (format.lowercase()) { "docx" -> ConvertFormat.DOCX; "hwpx" -> ConvertFormat.HWPX; "hwp" -> ConvertFormat.HWP; else -> return "unknown format: $format".toJsString() }
+    val f = when (format.lowercase()) { "docx" -> ConvertFormat.DOCX; "hwpx" -> ConvertFormat.HWPX; "hwp" -> ConvertFormat.HWP; "pdf" -> null; else -> return "unknown format: $format".toJsString() }
     val out = try {
-        DocumentConverter.convert(bytesOf(input), f)
+        if (f == null) DocumentConverter.toPdf(bytesOf(input)) else DocumentConverter.convert(bytesOf(input), f)
     } catch (e: OfficeCanvasException) {
         return (e.message ?: "could not convert the document").toJsString()
     } catch (e: Throwable) {

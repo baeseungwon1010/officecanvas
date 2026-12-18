@@ -57,6 +57,7 @@
         <button type="button" aria-pressed="true" data-f="docx">Word</button>
         <button type="button" aria-pressed="false" data-f="hwpx">HWPX</button>
         <button type="button" aria-pressed="false" data-f="hwp">HWP</button>
+        <button type="button" aria-pressed="false" data-f="pdf">PDF</button>
       </div>
     </div>
     <label id="drop">
@@ -72,18 +73,18 @@
 <script type="module">
 const ko = (navigator.language || 'ko').toLowerCase().startsWith('ko');
 const T = ko ? {
-  converting: '변환 중…', failed: '변환하지 못했습니다', save: '받기', seconds: '초', notPdf: 'PDF, Word, 한글 파일만 변환합니다',
+  converting: '변환 중…', failed: '변환하지 못했습니다', save: '받기', seconds: '초', notPdf: 'PDF, Word, 한글 파일만 변환합니다', isPdf: '이미 PDF입니다',
   old: '이 브라우저는 지원하지 않습니다. Chrome·Edge 119, Firefox 120, Safari 18.2 이후 버전에서 열어 주세요.',
 } : {
   title: 'Document converter', format: 'Convert to', drop: 'Drop PDF, Word or Hangul files here or <strong>choose files</strong>', private: 'Files never leave this browser',
-  converting: 'Converting…', failed: 'Could not convert', save: 'Save', seconds: 's', notPdf: 'Only PDF, Word and Hangul files are converted',
+  converting: 'Converting…', failed: 'Could not convert', save: 'Save', seconds: 's', notPdf: 'Only PDF, Word and Hangul files are converted', isPdf: 'Already a PDF',
   old: 'This browser is too old. Open the page in Chrome or Edge 119+, Firefox 120+ or Safari 18.2+.',
 };
 if (!ko) {
   document.documentElement.lang = 'en'; document.title = 'officecanvas — document converter';
   for (const el of document.querySelectorAll('[data-t]')) if (T[el.dataset.t]) el.innerHTML = T[el.dataset.t];
 }
-const TYPES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', hwpx: 'application/hwp+zip', hwp: 'application/x-hwp' };
+const TYPES = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', hwpx: 'application/hwp+zip', hwp: 'application/x-hwp', pdf: 'application/pdf' };
 let format = 'docx';
 try { const f = localStorage.getItem('format'); if (TYPES[f]) format = f; } catch (e) {}
 const buttons = document.querySelectorAll('#formats button');
@@ -103,15 +104,16 @@ function add(file) {
   li.querySelector('.name').textContent = file.name;
   li.title = T.converting;
   out.prepend(li); rows.set(id, { li, name: file.name, format });
+  if (format === 'pdf' && (/\.pdf$/i.test(file.name) || file.type === 'application/pdf')) { done({ id, error: T.isPdf, shown: true }); return; }
   file.arrayBuffer().then((bytes) => worker.postMessage({ id, bytes, format }, [bytes]));
 }
-if (worker) worker.onmessage = (e) => {
-  const { id, doc, ms, error } = e.data, row = rows.get(id);
+function done({ id, doc, ms, error, shown }) {
+  const row = rows.get(id);
   const li = row.li; li.title = '';
   li.querySelector('.bar').remove();
   const meta = document.createElement('span'); meta.className = 'meta'; li.append(meta);
   if (error) {
-    meta.textContent = T.failed; meta.classList.add('err'); meta.title = error;
+    meta.textContent = shown ? error : T.failed; meta.classList.add('err'); if (!shown) meta.title = error;
     if (/WebAssembly|wasm/i.test(error)) { const o = document.getElementById('old'); o.textContent = T.old; o.hidden = false; }
     return;
   }
@@ -120,7 +122,8 @@ if (worker) worker.onmessage = (e) => {
   a.href = URL.createObjectURL(new Blob([doc], { type: TYPES[row.format] }));
   a.download = row.name.replace(/\.(pdf|docx|hwpx|hwp)$/i, '') + '.' + row.format; a.textContent = T.save;
   li.querySelector('.act').append(a);
-};
+}
+if (worker) worker.onmessage = (e) => done(e.data);
 const take = (files) => { for (const f of files) { if (/\.(pdf|docx|hwpx|hwp)$/i.test(f.name) || f.type === 'application/pdf') add(f); } };
 document.getElementById('file').onchange = (e) => { take(e.target.files); e.target.value = ''; };
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
