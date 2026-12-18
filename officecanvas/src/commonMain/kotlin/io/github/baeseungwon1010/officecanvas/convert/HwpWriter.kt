@@ -36,6 +36,9 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
     private var footer: List<ConvParagraph>? = null
     private var headerTop = 0.0
     private var footerBottom = 0.0
+    /** The first section's first page, and whether the first page has a header and a footer (if not, the document's are hidden there). */
+    private var firstSection: ConvPage? = null
+    private var firstBands: Pair<Boolean, Boolean>? = null
     private var instance = 0x12340000
     private val pictures = ArrayList<Pair<String, ByteArray>>() // extension, data
     private val binIds: MutableMap<String, Int> = HashMap()
@@ -57,9 +60,12 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
     override fun page(page: ConvPage) {
         if (header == null && page.header.isNotEmpty()) { header = page.header; headerTop = page.headerTop }
         if (footer == null && page.footer.isNotEmpty()) { footer = page.footer; footerBottom = page.footerBottom }
+        if (firstBands == null) firstBands = page.header.isNotEmpty() to page.footer.isNotEmpty()
         val prev = section
-        val newSection = prev == null || !sameSetup(prev, page)
+        // (A new section where the page setup changes, or where numbering starts over.)
+        val newSection = prev == null || !sameSetup(prev, page) || page.restart != null
         if (newSection) {
+            if (prev == null) firstSection = page
             if (prev != null) sections += body
             body = Records()
             section = page
@@ -187,8 +193,12 @@ internal class HwpWriter(private val out: ByteSink, private val defaultFont: Str
     private fun sectionDef(r: Records, level: Int) {
         val p = section!!
         val b = Bytes()
-        b.u32(chid("secd")); b.u32(0); b.u16(1134); b.u16(0); b.u16(0); b.u32(8000); b.u16(1)
-        b.u16(0); b.u16(0); b.u16(0); b.u16(0); b.u32(0); b.u32(0); b.u16(0)
+        // Attributes: the first section hides the header (bit 0) and footer (bit 1) on its first page if that
+        // page has none. Then the page number it starts at (0: going on).
+        val first = p === firstSection
+        val hide = (if (first && header != null && firstBands?.first == false) 0x1 else 0) or (if (first && footer != null && firstBands?.second == false) 0x2 else 0)
+        b.u32(chid("secd")); b.u32(hide); b.u16(1134); b.u16(0); b.u16(0); b.u32(8000); b.u16(1)
+        b.u16(p.restart ?: 0); b.u16(0); b.u16(0); b.u16(0); b.u32(0); b.u32(0); b.u16(0)
         r.add(CTRL_HEADER, level, b.bytes())
         // A sideways page keeps its upright size, marked landscape.
         val landscape = p.width > p.height

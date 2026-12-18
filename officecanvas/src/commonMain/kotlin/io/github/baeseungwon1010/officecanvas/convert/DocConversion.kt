@@ -113,14 +113,21 @@ internal object DocConversion {
             val pitch = linePitch(pages)
             val font = commonFont(pages)
             val number = pageNumbers(pages)
-            // The writers take one header and footer for the document: the commonest (a title page's own goes).
-            fun common(keys: List<String>) = keys.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+            // The writers take one header and footer for the document: the commonest after the first page (which
+            // may be a title page with its own, or none; hidden there then), the first page's if no other has one.
+            fun commonest(keys: List<String>) = keys.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+            fun common(keys: List<String>) = commonest(keys.drop(1)) ?: commonest(keys.take(1))
             val headerKeys = pages.map { bandKey(it, header = true) }; val footerKeys = pages.map { bandKey(it, header = false) }
             val header = common(headerKeys); val footer = common(footerKeys)
+            // Where the document's numbering starts over (where the reader knows its numbers).
+            val restart = pages.indices.map { i ->
+                val n = pages[i].pageNumber; val before = if (i == 0) 0 else pages[i - 1].pageNumber
+                n.takeIf { n > 0 && (if (i == 0) n != 1 else before > 0 && n != before + 1) }
+            }
             // Which pages the text just ran onto (the page before was full), not a break the document made.
-            val natural = BooleanArray(pages.size) { i -> i > 0 && naturalBreak(pages[i - 1], pages[i], pitch) }
+            val natural = BooleanArray(pages.size) { i -> i > 0 && restart[i] == null && naturalBreak(pages[i - 1], pages[i], pitch) }
             fun page(i: Int, mark: Boolean): ConvPage = PageBuilder(pages[i], pitch, if (mark) { _ -> PLACEHOLDER } else src.picture, mark, number[i],
-                headerKeys[i] == header, footerKeys[i] == footer).build()
+                headerKeys[i] == header, footerKeys[i] == footer, restart[i]).build()
             fun writePages(sink: PageSink, tight: Map<Int, Int>, fixed: Set<Int>, mark: Boolean) {
                 var pending: ConvPage? = null
                 for (i in pages.indices) {
@@ -192,7 +199,7 @@ internal object DocConversion {
     }
 
     private fun ConvPage.with(blocks: List<ConvBlock>, continues: Boolean) =
-        ConvPage(width, height, marginLeft, marginRight, marginTop, marginBottom, blocks, floating, header, headerTop, footer, footerBottom, fixed, continues)
+        ConvPage(width, height, marginLeft, marginRight, marginTop, marginBottom, blocks, floating, header, headerTop, footer, footerBottom, fixed, continues, restart)
 
     /** [prev] and [next] with the paragraph [prev] ends in (one the page broke) going on with [next]'s first; null if it doesn't. */
     private fun joinRunOn(prev: ConvPage, next: ConvPage): Pair<ConvPage, ConvPage>? {
@@ -283,14 +290,22 @@ internal object DocConversion {
     }
 
     /**
-     * For each page, the number shown as its page number where the header or footer shows one:
-     * a number in the same line on the first pages that goes up a page at a time. Null where none does.
+     * For each page, the number shown as its page number where the header or footer shows one; null where none does.
+     * Where the reader knows the pages' numbers: a line (its text, numbers aside) that shows its page's number on
+     * every page it is on. Otherwise a number in the same line on the first pages that goes up a page at a time.
      */
     private fun pageNumbers(pages: List<HwpxPage>): List<Int?> {
-        if (pages.size < 2) return List(pages.size) { null }
         fun numbers(p: HwpxPage): List<Pair<String, Int>> = p.elements.filterIsInstance<HwpxElement.TextRun>()
             .filter { outsideBody(p, it) }
             .flatMap { r -> DIGITS.findAll(r.text).mapNotNull { m -> m.value.toIntOrNull()?.let { r.text.replace(DIGITS, "#") to it } } }
+        if (pages.all { it.pageNumber > 0 }) {
+            val shown = pages.map { numbers(it) }
+            val lines = HashMap<String, Boolean>()
+            for ((i, list) in shown.withIndex()) for (key in list.map { it.first }.toSet())
+                lines[key] = (lines[key] ?: true) && list.any { it.first == key && it.second == pages[i].pageNumber }
+            return pages.indices.map { i -> pages[i].pageNumber.takeIf { n -> shown[i].any { it.second == n && lines[it.first] == true } } }
+        }
+        if (pages.size < 2) return List(pages.size) { null }
         val a = numbers(pages[0]); val b = numbers(pages[1])
         for ((key, n) in a) {
             if (b.any { it.first == key && it.second == n + 1 }) {
@@ -324,6 +339,8 @@ internal object DocConversion {
         /** Whether the page's header and footer are the document's. */
         val keepHeader: Boolean,
         val keepFooter: Boolean,
+        /** The number the page's numbering starts over at; null if it goes on. */
+        val restart: Int?,
     ) {
         val floating = ArrayList<ConvImage>()
         val bodyX = page.bodyXHu / 100.0
@@ -350,7 +367,7 @@ internal object DocConversion {
             val right = (w - bodyX - bodyW / 100.0).coerceAtLeast(0.0)
             // Some room at the bottom: the writer's fonts may set the text a little longer.
             val bottom = ((h - bodyY - bodyH / 100.0) * 0.6).coerceAtLeast(0.0)
-            return ConvPage(w, h, bodyX, right, bodyY, bottom, blocks, floating, headerParas, headerTop.coerceAtLeast(0.0), footerParas, footerBottom.coerceAtLeast(0.0))
+            return ConvPage(w, h, bodyX, right, bodyY, bottom, blocks, floating, headerParas, headerTop.coerceAtLeast(0.0), footerParas, footerBottom.coerceAtLeast(0.0), restart = restart)
         }
 
         /** The page's number in [p]'s text as a PAGE field. */

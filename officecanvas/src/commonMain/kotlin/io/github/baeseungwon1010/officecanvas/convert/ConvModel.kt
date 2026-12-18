@@ -23,7 +23,9 @@ internal class ConvPage(
     /** Each block set where [ConvBlock.at] says rather than one after another (a page that wouldn't fit flowing). */
     val fixed: Boolean = false,
     /** It goes on from the page before (a paragraph run onto it was joined to that page's): no page break before it. */
-    val continues: Boolean = false
+    val continues: Boolean = false,
+    /** The page number the document starts over at on this page (a new section starts here); null where numbering goes on. */
+    val restart: Int? = null
 )
 
 internal enum class ConvAlign { LEFT, CENTER, RIGHT, JUSTIFY }

@@ -5,6 +5,7 @@ import io.github.baeseungwon1010.officecanvas.DocumentConverter
 import io.github.baeseungwon1010.officecanvas.OfficeCanvasException
 import io.github.baeseungwon1010.officecanvas.base.ByteBuilder
 import io.github.baeseungwon1010.officecanvas.base.MappedSource
+import io.github.baeseungwon1010.officecanvas.hwpx.HwpxPage
 import io.github.baeseungwon1010.officecanvas.hwpx.extentHu
 import io.github.baeseungwon1010.officecanvas.hwpx.pageTexts
 import org.junit.Assert.assertEquals
@@ -172,6 +173,22 @@ class DocConversionTest {
                 // (The section's header shows from its first page here.)
                 assertTrue(format.name, pageTexts(pages[2].elements).any { "Running head" in it })
                 assertEquals(format.name, "Page 3 body", pageTexts(pages[2].elements.filter { it.yHu >= 0 }).joinToString("").trim())
+            }
+        }
+    }
+
+    @Test
+    fun `a title page keeps its header and footer off, and numbering that starts over goes on doing so`() {
+        // features.docx: a title page with its own header and no footer, then a section numbered from 10.
+        fun bands(p: HwpxPage) = pageTexts(p.elements.filter { e -> e.yHu + e.extentHu <= 0 || p.bodyHeightHu > 0 && e.yHu >= p.bodyHeightHu }).joinToString("|")
+        for (format in ConvertFormat.values()) {
+            val out = convert(sample("docx_samples/features.docx"), format)
+            DocConversion.read(MappedSource(out)).use { src ->
+                val pages = src.doc.pages
+                assertEquals(format.name, 2, pages.size)
+                assertEquals(format.name, "", bands(pages[0]).trim())
+                assertTrue(format.name + ": " + bands(pages[1]), "Default header" in bands(pages[1]) && "Page 10" in bands(pages[1]))
+                assertEquals(format.name, 10, pages[1].pageNumber)
             }
         }
     }

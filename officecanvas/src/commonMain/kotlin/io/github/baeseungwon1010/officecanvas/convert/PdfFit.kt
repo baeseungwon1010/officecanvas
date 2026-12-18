@@ -21,7 +21,7 @@ internal object PdfFit {
     fun marked(page: ConvPage, index: Int): ConvPage = ConvPage(
         page.width, page.height, page.marginLeft, page.marginRight, page.marginTop, page.marginBottom + page.height * 0.03,
         listOf(ConvParagraph(listOf(ConvRun("§PG$index§", "", 1.0)), lineHeight = 0.5)) + page.blocks,
-        page.floating, page.header, page.headerTop, page.footer, page.footerBottom
+        page.floating, page.header, page.headerTop, page.footer, page.footerBottom, restart = page.restart
     )
 
     /**
@@ -46,7 +46,7 @@ internal object PdfFit {
      */
     fun fixed(page: ConvPage): ConvPage = ConvPage(
         page.width, page.height, page.marginLeft, page.marginRight, page.marginTop, page.marginBottom,
-        page.blocks.flatMap { unwrap(it) }, page.floating, page.header, page.headerTop, page.footer, page.footerBottom, fixed = true
+        page.blocks.flatMap { unwrap(it) }, page.floating, page.header, page.headerTop, page.footer, page.footerBottom, fixed = true, restart = page.restart
     )
 
     private fun unwrap(b: ConvBlock): List<ConvBlock> =
@@ -68,7 +68,8 @@ internal object PdfFit {
         val k = step.coerceIn(1, STEPS) - 1
         return ConvPage(
             page.width, page.height, page.marginLeft, page.marginRight, page.marginTop, page.marginBottom,
-            page.blocks.map { tighten(it, HEIGHT[k], WIDTH[k]) }, page.floating, page.header, page.headerTop, page.footer, page.footerBottom
+            page.blocks.map { tighten(it, HEIGHT[k], WIDTH[k]) }, page.floating, page.header, page.headerTop, page.footer, page.footerBottom,
+            page.fixed, page.continues, page.restart
         )
     }
 

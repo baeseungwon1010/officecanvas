@@ -37,6 +37,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
     private var footerBottom = 0.0
     /** Top and bottom margins written, to fill in with the header and footer areas. */
     private val margins = HashSet<Long>()
+    /** Whether the first page has a header and a footer (if not, the document's are hidden there). */
+    private var firstBands: Pair<Boolean, Boolean>? = null
 
     // Properties, numbered as they are first used.
     private val fonts: MutableMap<String, Int> = LinkedHashMap()
@@ -59,8 +61,10 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
     override fun page(page: ConvPage) {
         if (header == null && page.header.isNotEmpty()) { header = page.header; headerTop = page.headerTop }
         if (footer == null && page.footer.isNotEmpty()) { footer = page.footer; footerBottom = page.footerBottom }
+        if (firstBands == null) firstBands = page.header.isNotEmpty() to page.footer.isNotEmpty()
         val prev = section
-        val newSection = prev == null || !sameSetup(prev, page)
+        // (A new section where the page setup changes, or where numbering starts over.)
+        val newSection = prev == null || !sameSetup(prev, page) || page.restart != null
         if (newSection) {
             sections += Spool()
             section = page
@@ -102,8 +106,9 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         val landscape = p.width > p.height
         val w = hu(if (landscape) p.height else p.width); val h = hu(if (landscape) p.width else p.height)
         return "<hp:secPr id=\"\" textDirection=\"HORIZONTAL\" spaceColumns=\"1134\" tabStop=\"8000\" tabStopVal=\"4000\" tabStopUnit=\"HWPUNIT\" outlineShapeIDRef=\"1\" memoShapeIDRef=\"0\" textVerticalWidthHead=\"0\" masterPageCnt=\"0\">" +
-            "<hp:grid lineGrid=\"0\" charGrid=\"0\" wonggojiFormat=\"0\"/><hp:startNum pageStartsOn=\"BOTH\" page=\"0\" pic=\"0\" tbl=\"0\" equation=\"0\"/>" +
-            "<hp:visibility hideFirstHeader=\"0\" hideFirstFooter=\"0\" hideFirstMasterPage=\"0\" border=\"SHOW_ALL\" fill=\"SHOW_ALL\" hideFirstPageNum=\"0\" hideFirstEmptyLine=\"0\" showLineNumber=\"0\"/>" +
+            "<hp:grid lineGrid=\"0\" charGrid=\"0\" wonggojiFormat=\"0\"/><hp:startNum pageStartsOn=\"BOTH\" page=\"${p.restart ?: 0}\" pic=\"0\" tbl=\"0\" equation=\"0\"/>" +
+            // (The first section hides the header and footer on its first page if that page has none.)
+            "<hp:visibility hideFirstHeader=\"${if (sections.size == 1) HIDE_HEADER else "0"}\" hideFirstFooter=\"${if (sections.size == 1) HIDE_FOOTER else "0"}\" hideFirstMasterPage=\"0\" border=\"SHOW_ALL\" fill=\"SHOW_ALL\" hideFirstPageNum=\"0\" hideFirstEmptyLine=\"0\" showLineNumber=\"0\"/>" +
             "<hp:lineNumberShape restartType=\"0\" countBy=\"0\" distance=\"0\" startNumber=\"0\"/>" +
             "<hp:pagePr landscape=\"${if (landscape) "NARROWLY" else "WIDELY"}\" width=\"$w\" height=\"$h\" gutterType=\"LEFT_ONLY\">" +
             // Hangul's top margin ends where the header starts, and the body starts below
@@ -266,6 +271,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         text("version.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="1" buildNumber="0" os="1" xmlVersion="1.5" application="Hancom Office Hangul" appVersion="13, 0, 0, 3901 WIN32LEWindows_10"/>""")
         val marks = HashMap<String, String>()
         marks[HEADER_CTRL] = decor.toString()
+        marks[HIDE_HEADER] = if (header != null && firstBands?.first == false) "1" else "0"
+        marks[HIDE_FOOTER] = if (footer != null && firstBands?.second == false) "1" else "0"
         for (m in margins) {
             val top = if (header != null) minOf(hu(headerTop), m) else m
             val bottom = if (footer != null) minOf(hu(footerBottom), m) else m
@@ -380,6 +387,8 @@ internal class HwpxWriter(out: ByteSink, private val defaultFont: String) : Page
         fun spacingPercent(r: ConvRun) = if (r.size <= 0) 0 else roundHalfUp(r.spacing / r.size * 100).toInt().coerceIn(-50, 50)
 
         private const val HEADER_CTRL = "\u0000DECOR\u0000"
+        private const val HIDE_HEADER = "\u0000HIDEH\u0000"
+        private const val HIDE_FOOTER = "\u0000HIDEF\u0000"
         private const val NS = "xmlns:ha=\"http://www.hancom.co.kr/hwpml/2011/app\" xmlns:hp=\"http://www.hancom.co.kr/hwpml/2011/paragraph\" " +
             "xmlns:hp10=\"http://www.hancom.co.kr/hwpml/2016/paragraph\" xmlns:hs=\"http://www.hancom.co.kr/hwpml/2011/section\" " +
             "xmlns:hc=\"http://www.hancom.co.kr/hwpml/2011/core\" xmlns:hh=\"http://www.hancom.co.kr/hwpml/2011/head\" " +

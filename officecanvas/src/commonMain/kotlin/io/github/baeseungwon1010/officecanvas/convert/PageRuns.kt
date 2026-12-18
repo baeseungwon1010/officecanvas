@@ -68,6 +68,6 @@ internal object PageRuns {
 
     private fun ConvPage.with(blocks: List<ConvBlock>, continues: Boolean) = ConvPage(
         width, height, marginLeft, marginRight, marginTop, marginBottom, blocks, floating,
-        header, headerTop, footer, footerBottom, fixed, continues
+        header, headerTop, footer, footerBottom, fixed, continues, restart
     )
 }

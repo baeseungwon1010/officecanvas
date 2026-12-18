@@ -37,6 +37,11 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
     private var footer: List<ConvParagraph>? = null
     private var headerTop = 0.0
     private var footerBottom = 0.0
+    /** Where the section being written starts its numbering over; how many sections are written. */
+    private var sectionRestart: Int? = null
+    private var sectionsDone = 0
+    /** Whether the first page has a header and a footer (if not, the document's are hidden there). */
+    private var firstBands: Pair<Boolean, Boolean>? = null
 
     override fun page(page: ConvPage) {
         pageBody(page)
@@ -52,17 +57,19 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
 
     private fun pageBody(page: ConvPage) {
         val prev = section
-        // A page of another size (or margins) ends the section before it.
-        if (prev != null && !sameSetup(prev, page)) {
+        // A page of another size (or margins), or where numbering starts over, ends the section before it.
+        val newSection = prev == null || !sameSetup(prev, page) || page.restart != null
+        if (prev != null && newSection) {
             body.append("<w:p><w:pPr>").append(sectPr(prev)).append("</w:pPr></w:p>")
         }
+        if (newSection) sectionRestart = page.restart
         section = page
         if (header == null && page.header.isNotEmpty()) { header = page.header; headerTop = page.headerTop }
         if (footer == null && page.footer.isNotEmpty()) { footer = page.footer; footerBottom = page.footerBottom }
-        val first = pageIndex == 0
+        if (firstBands == null) firstBands = page.header.isNotEmpty() to page.footer.isNotEmpty()
         pageIndex++
         // (A page that goes on from the one before, a paragraph run over, takes no break of its own.)
-        var broke = first || prev != null && !sameSetup(prev, page) || page.continues
+        var broke = newSection || page.continues
         // Floating pictures anchor in the page's first paragraph.
         var anchors = page.floating.joinToString("") { anchor(it) }
         // Space before a page's first paragraph is dropped at the top of a page (LibreOffice drops it;
@@ -111,9 +118,17 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
         flushBody()
         // Section properties name the header and footer once they're known.
         var refs = ""
+        // A first page without the header (footer) the others have: a title page, with the other one its own.
+        val hideHeader = header != null && firstBands?.first == false; val hideFooter = footer != null && firstBands?.second == false
+        var firstRefs = ""
+        if (hideHeader || hideFooter) {
+            if (header != null && !hideHeader) firstRefs += "<w:headerReference w:type=\"first\" r:id=\"rIdHeader\"/>"
+            if (footer != null && !hideFooter) firstRefs += "<w:footerReference w:type=\"first\" r:id=\"rIdFooter\"/>"
+        }
         header?.let { refs += "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>"; part("word/header1.xml", "hdr", it); rels.append("<Relationship Id=\"rIdHeader\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>") }
         footer?.let { refs += "<w:footerReference w:type=\"default\" r:id=\"rIdFooter\"/>"; part("word/footer1.xml", "ftr", it); rels.append("<Relationship Id=\"rIdFooter\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>") }
-        val marks = mapOf(SECT_REFS to refs, HEADER_DISTANCE to tw(headerTop).toString(), FOOTER_DISTANCE to tw(footerBottom).toString())
+        val marks = mapOf(SECT_REFS to refs, HEADER_DISTANCE to tw(headerTop).toString(), FOOTER_DISTANCE to tw(footerBottom).toString(),
+            FIRST_REFS to firstRefs, TITLE_PAGE to if (hideHeader || hideFooter) "<w:titlePg/>" else "")
         try {
             zip.addStreamed("word/document.xml") { w ->
                 w.write("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document $NS><w:body>""".encodeToByteArray())
@@ -156,10 +171,13 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
     private fun sameSetup(a: ConvPage, b: ConvPage) = abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 &&
         abs(a.marginLeft - b.marginLeft) < 1 && abs(a.marginTop - b.marginTop) < 1 && abs(a.marginRight - b.marginRight) < 1
 
+    /** The properties of the section that [p] (its last page) ends, the first one with the title page's stand-ins. */
     private fun sectPr(p: ConvPage): String {
         val orient = if (p.width > p.height) " w:orient=\"landscape\"" else ""
-        return "<w:sectPr>$SECT_REFS<w:pgSz w:w=\"${tw(p.width)}\" w:h=\"${tw(p.height)}\"$orient/>" +
-            "<w:pgMar w:top=\"${tw(p.marginTop)}\" w:right=\"${tw(p.marginRight)}\" w:bottom=\"${tw(p.marginBottom)}\" w:left=\"${tw(p.marginLeft)}\" w:header=\"$HEADER_DISTANCE\" w:footer=\"$FOOTER_DISTANCE\" w:gutter=\"0\"/></w:sectPr>"
+        val first = sectionsDone++ == 0
+        return "<w:sectPr>$SECT_REFS${if (first) FIRST_REFS else ""}<w:pgSz w:w=\"${tw(p.width)}\" w:h=\"${tw(p.height)}\"$orient/>" +
+            "<w:pgMar w:top=\"${tw(p.marginTop)}\" w:right=\"${tw(p.marginRight)}\" w:bottom=\"${tw(p.marginBottom)}\" w:left=\"${tw(p.marginLeft)}\" w:header=\"$HEADER_DISTANCE\" w:footer=\"$FOOTER_DISTANCE\" w:gutter=\"0\"/>" +
+            (sectionRestart?.let { "<w:pgNumType w:start=\"$it\"/>" } ?: "") + (if (first) TITLE_PAGE else "") + "</w:sectPr>"
     }
 
     // ---- paragraphs ----
@@ -361,6 +379,8 @@ internal class DocxWriter(out: ByteSink, private val defaultFont: String) : Page
         private const val SECT_REFS = "\u0000REFS\u0000"
         private const val HEADER_DISTANCE = "\u0000HDR\u0000"
         private const val FOOTER_DISTANCE = "\u0000FTR\u0000"
+        private const val FIRST_REFS = "\u0000FIRSTREFS\u0000"
+        private const val TITLE_PAGE = "\u0000TITLEPG\u0000"
         private const val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         private const val A = "http://schemas.openxmlformats.org/drawingml/2006/main"
         private const val NS = "xmlns:w=\"$W\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" " +
