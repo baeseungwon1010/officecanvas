@@ -763,6 +763,9 @@ internal object PdfLayout {
             val r = rows.lastOrNull()
             if (r != null && abs(r.last().baseline - l.baseline) < l.size * 0.3) r += l else rows += mutableListOf(l)
         }
+        // A table of contents' lines: the dots leading to the page number go, filling a right tab's space instead.
+        val leaders = HashMap<List<Line>, Char>()
+        for (i in rows.indices) leaderSplit(rows[i])?.let { (row, c) -> rows[i] = row; leaders[row] = c }
         val blockLeft = rows.minOf { r -> r.first().x0 }
         val blockRight = rows.maxOf { r -> r.last().x1 }
         val pitches = rows.zipWithNext { a, b -> b.first().baseline - a.first().baseline }.filter { it > 0 }
@@ -819,7 +822,7 @@ internal object PdfLayout {
                 val runIn = first.chars.first().font.bold && !pf.chars.first().font.bold && first.chars.count { it.font.bold } * 2 > first.chars.size &&
                     prev.last().text.trimEnd().lastOrNull()?.let { it in STATEMENT_END } == true
                 val styleChange = abs(first.size - pf.size) > 0.6 || allBold(first)?.let { b -> allBold(pf)?.let { it != b } } == true || runIn
-                bigGap || shortPrev || indented || bullet || styleChange || code
+                bigGap || shortPrev || indented || bullet || styleChange || code || prev in leaders
             }
             if (start) groups += mutableListOf(row) else g!! += row
         }
@@ -856,7 +859,7 @@ internal object PdfLayout {
                         if (rtl) {
                             if (j == row.size - 1 && piece.x0 < colLeft + piece.size * 0.5) rightTabs += colRight - max(piece.x0, colLeft)
                             else tabs += colRight - piece.x1
-                        } else if (j == row.size - 1 && piece.x1 > colRight - piece.size * 0.5) rightTabs += min(piece.x1, colRight) - colLeft
+                        } else if (j == row.size - 1 && (piece.x1 > colRight - piece.size * 0.5 || row0 in leaders)) rightTabs += min(piece.x1, colRight) - colLeft
                         else tabs += piece.x0 - colLeft
                     }
                     runs(piece, rulings, runs, rtl)
@@ -922,7 +925,8 @@ internal object PdfLayout {
                 lineHeight = box,
                 tabs = tabs.map { roundHalfUp(it * 2) / 2.0 }.distinct().sorted(),
                 shading = shade?.color,
-                rightTabs = rightTabs.map { roundHalfUp(it * 2) / 2.0 }.distinct().sorted()
+                rightTabs = rightTabs.map { roundHalfUp(it * 2) / 2.0 }.distinct().sorted(),
+                leader = g.firstNotNullOfOrNull { leaders[it] }
             )
             para.runsOn = !rtl && g.last().last().x1 >= blockRight - g.last().last().size * 0.5
             out += para to (boxTop to boxBottom)
@@ -936,6 +940,33 @@ internal object PdfLayout {
         if (runs.isEmpty()) return runs
         val last = runs.last()
         return runs.dropLast(1) + last.copyText(last.text.trimEnd())
+    }
+
+    /**
+     * [row] without the dots leading to the page number it ends in (a table of contents' line), the
+     * number a piece of its own, and the character the dots were; null for another line. The number
+     * is short and has a digit or is a roman one; the dots run three times the text's size at least.
+     */
+    private fun leaderSplit(row: List<Line>): Pair<MutableList<Line>, Char>? {
+        if (rowRtl(row)) return null
+        val chars = row.flatMap { it.chars }
+        fun dot(c: PdfChar) = c.text.isNotEmpty() && c.text.all { it in LEADER_DOTS }
+        var end = chars.size
+        while (end > 0 && chars[end - 1].text.isBlank()) end--
+        var k = end
+        while (k > 0 && end - k < 8 && chars[k - 1].text.isNotBlank() && !dot(chars[k - 1])) k--
+        val number = chars.subList(k, end).joinToString("") { it.text }
+        if (number.isEmpty() || !(number.any { it.isDigit() } || ROMAN.matches(number))) return null
+        val numStart = k
+        var dots = 0
+        while (k > 0 && (dot(chars[k - 1]) || chars[k - 1].text.isBlank())) { if (dot(chars[k - 1])) dots++; k-- }
+        if (dots < 4 || k == 0) return null
+        val first = chars.subList(k, numStart).first { dot(it) }
+        if (chars[numStart].x - (chars[k - 1].x + chars[k - 1].width) < first.size * 3) return null
+        val kept = chars.subList(0, k).toHashSet()
+        val out = row.mapNotNull { l -> l.chars.filter { it in kept }.takeIf { it.isNotEmpty() }?.let { Line(it, l.baseline) } }.toMutableList()
+        out += Line(chars.subList(numStart, end), row.last().baseline)
+        return out to (if (first.text.first() in "·∙") '·' else '.')
     }
 
     private fun rowRtl(row: List<Line>) = PdfScripts.mostlyRtl(row.joinToString("") { it.text })
@@ -1254,7 +1285,10 @@ internal object PdfLayout {
     }
 
     /** What a line of prose or of code may end with where it ends by itself (Korean sentences end in 다, without a stop in lists). */
-    private const val STATEMENT_END = ".;:!?{}()[]<>/。！？．다"
+    /** The characters a table of contents' leader is made of. */
+private const val LEADER_DOTS = ".·․‥…∙"
+private val ROMAN = Regex("[ivxlcdmIVXLCDM]{1,7}")
+private const val STATEMENT_END = ".;:!?{}()[]<>/。！？．다"
 
     /** Most space between the boxes of a table drawn a box a cell. */
     private const val CELL_SPACING = 4.0

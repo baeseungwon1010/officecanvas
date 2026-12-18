@@ -261,6 +261,25 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `a table of contents' dots become a right tab's leader, each entry a paragraph`() {
+        val text = StringBuilder("BT /F1 10 Tf\n")
+        val dots = ".".repeat(70)
+        fun line(y: Int, s: String, page: String) = text.append("1 0 0 1 72 $y Tm ($s ${dots.drop(s.length * 2)} $page) Tj\n")
+        line(700, "Introduction", "3"); line(686, "Methods and the tools used", "12"); line(672, "Appendix", "iv")
+        text.append("1 0 0 1 72 640 Tm (Wait.... 10 minutes, then go on.) Tj\n")
+        text.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val paras = Regex("<w:p>.*?</w:p>").findAll(xml).map { p ->
+            Regex("<w:t[^>]*>([^<]*)</w:t>|<w:tab/>").findAll(p.value).joinToString("") { it.groupValues[1].ifEmpty { "|" } }.trim()
+        }.filter { it.isNotEmpty() }.toList()
+        for (entry in listOf("Introduction|3", "Methods and the tools used|12", "Appendix|iv")) assertTrue(paras.toString(), entry in paras)
+        assertTrue(paras.toString(), "Wait.... 10 minutes, then go on." in paras)
+        assertEquals(3, Regex("w:val=\"right\" w:leader=\"dot\"").findAll(xml).count())
+    }
+
+    @Test
     fun `a line starting with bold words goes on from the line before, a bold heading and a run-in one don't`() {
         val text = StringBuilder("BT\n")
         fun line(y: Int, vararg parts: Pair<String, String>) {
