@@ -143,7 +143,9 @@ internal object DocxParser {
         val el: HwpxElement,
         val hFrom: String, val hAlign: String?, val hOffset: Long,
         val vFrom: String, val vAlign: String?, val vOffset: Long,
-        val behind: Boolean, val wraps: Boolean, val distBottom: Long
+        val behind: Boolean, val wraps: Boolean, val distBottom: Long,
+        /** Where it stacks among the others (relativeHeight, a VML z-index): higher over lower. */
+        val z: Long = 0
     ) {
         val followsText get() = vFrom == "paragraph" || vFrom == "line"
     }
@@ -482,7 +484,7 @@ internal object DocxParser {
                 val (anchorY, next) = text.place(flow, item.laid, top, room)
                 y = next
                 if (item.notes.isNotEmpty()) notesOn.getOrPut(text.anchorPage) { ArrayList() } += item.notes
-                for (f in item.floats) flow.put(text.anchorPage, f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, anchorY)), f.behind)
+                for (f in item.floats) flow.put(text.anchorPage, f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, anchorY)), f.behind, f.z)
                 if (item.breakAfter) { flow.breakPage(); y = 0 }
             }
             val pages = flow.finish().map { (index, elements) ->
@@ -574,9 +576,9 @@ internal object DocxParser {
         private inner class Part(val elements: List<HwpxElement>, val height: Long, val floats: List<Pair<Floating, Long>>) {
             /** On a page, its top [dy] below the body's. */
             fun placed(g: Geometry, bodyY: Long, dy: Long): List<HwpxElement> =
-                floats.filter { it.first.behind }.map { (f, top) -> f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, top + dy)) } +
+                floats.filter { it.first.behind }.sortedBy { it.first.z }.map { (f, top) -> f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, top + dy)) } +
                     elements.map { it.at(it.xHu, it.yHu + dy) } +
-                    floats.filter { !it.first.behind }.map { (f, top) -> f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, top + dy)) }
+                    floats.filter { !it.first.behind }.sortedBy { it.first.z }.map { (f, top) -> f.el.at(floatX(f, g.bodyWidth, g), floatY(f, g, bodyY, top + dy)) }
         }
 
         /** A header or footer part, laid out in the body's width. */
@@ -743,8 +745,8 @@ internal object DocxParser {
             val top = laid.lead
             val placed = inFlow.map { f -> f.el.at(floatX(f, width, g), top + if (f.followsText) f.vOffset else 0L) }
             val shift = inFlow.filter { it.wraps }.maxOfOrNull { f -> (if (f.followsText) f.vOffset else 0L) + f.el.extentHu + f.distBottom }?.coerceAtLeast(0) ?: 0L
-            val behind = inFlow.zip(placed).filter { it.first.behind }.map { it.second }
-            val front = inFlow.zip(placed).filter { !it.first.behind }.map { it.second }
+            val behind = inFlow.zip(placed).filter { it.first.behind }.sortedBy { it.first.z }.map { it.second }
+            val front = inFlow.zip(placed).filter { !it.first.behind }.sortedBy { it.first.z }.map { it.second }
             val lines = behind + front + laid.lines.map { if (shift > 0) it.at(it.xHu, it.yHu + shift) else it }
             val bottom = maxOf(laid.bottom + shift, placed.maxOf { it.yHu + it.extentHu })
             return TextFlow.Laid(lines, laid.height + shift, bottom, false, laid.lead) to floats.filter { it !in inFlow }
@@ -1125,15 +1127,16 @@ internal object DocxParser {
             val ph = a.child(WP, "positionH"); val pv = a.child(WP, "positionV")
             val wrap = a.children().firstOrNull { it.namespaceURI == WP && it.localName.orEmpty().startsWith("wrap") }?.localName
             val behind = a.getAttribute("behindDoc") == "1" || a.getAttribute("behindDoc") == "true"
+            val z = a.getAttribute("relativeHeight").trim().toLongOrNull() ?: 0L
             if (a.getAttribute("simplePos") == "1") {
                 val p = a.child(WP, "simplePos")
-                return Floating(el, "page", null, emu(p?.getAttribute("x")), "page", null, emu(p?.getAttribute("y")), behind, false, 0)
+                return Floating(el, "page", null, emu(p?.getAttribute("x")), "page", null, emu(p?.getAttribute("y")), behind, false, 0, z)
             }
             return Floating(
                 el,
                 ph?.getAttribute("relativeFrom")?.ifBlank { null } ?: "column", ph?.child(WP, "align")?.textContent?.trim(), emu(ph?.child(WP, "posOffset")?.textContent),
                 pv?.getAttribute("relativeFrom")?.ifBlank { null } ?: "paragraph", pv?.child(WP, "align")?.textContent?.trim(), emu(pv?.child(WP, "posOffset")?.textContent),
-                behind, wraps = !behind && wrap != null && wrap != "wrapNone", distBottom = emu(a.getAttribute("distB")).coerceIn(0, 100_000)
+                behind, wraps = !behind && wrap != null && wrap != "wrapNone", distBottom = emu(a.getAttribute("distB")).coerceIn(0, 100_000), z = z
             )
         }
 
@@ -1167,7 +1170,8 @@ internal object DocxParser {
             }
             if (css["position"] != "absolute") return Obj(el, null)
             val wrap = shape.children().firstOrNull { it.localName == "wrap" }?.getAttribute("type")
-            val behind = (css["z-index"]?.toIntOrNull() ?: 0) < 0
+            val z = css["z-index"]?.toLongOrNull() ?: 0L
+            val behind = z < 0
             fun from(v: String?, default: String) = when (v) {
                 null, "", "text", "char" -> default
                 "page" -> "page"
@@ -1179,7 +1183,7 @@ internal object DocxParser {
                 el,
                 from(css["mso-position-horizontal-relative"], "column"), css["mso-position-horizontal"]?.takeIf { it != "absolute" }, cssLength(css["margin-left"] ?: css["left"]) ?: 0,
                 from(css["mso-position-vertical-relative"], "paragraph"), css["mso-position-vertical"]?.takeIf { it != "absolute" }, cssLength(css["margin-top"] ?: css["top"]) ?: 0,
-                behind, wraps = !behind && wrap != null && wrap != "none", distBottom = 0
+                behind, wraps = !behind && wrap != null && wrap != "none", distBottom = 0, z = z
             ))
         }
 

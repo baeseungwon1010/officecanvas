@@ -124,11 +124,19 @@ internal class PageFlow(private val bodyHeightHu: Long) {
     }
 
     /** Adds [el] to page [page] where it is, outside the flow (an object placed by
-     *  offsets on a page already started), under everything else when [behind]. */
-    fun put(page: Int, el: HwpxElement, behind: Boolean = false) {
+     *  offsets on a page already started), under everything else when [behind]:
+     *  over those put behind before it unless its [z] is lower. */
+    fun put(page: Int, el: HwpxElement, behind: Boolean = false, z: Long = 0) {
         val p = pages.getOrNull(page) ?: return
-        if (behind) p.add(0, el) else p += el
+        if (!behind) { p += el; return }
+        val under = behindZ.getOrPut(page) { ArrayList() }
+        val at = under.count { it <= z }
+        under.add(at, z)
+        p.add(at, el)
     }
+
+    /** The stacking of the objects put behind each page's text, bottom first, by page. */
+    private val behindZ = HashMap<Int, MutableList<Long>>()
 
     /** Starts a new page unless the current one is still empty. */
     fun breakPage() {
