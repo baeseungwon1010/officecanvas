@@ -92,7 +92,7 @@ internal object PdfLayout {
      * positions are measured from. Lines whose [bandKeys] are in [repeated] are the
      * header and footer; [pageNumber] in them becomes a page number field.
      */
-    fun page(content: PdfPageContent, pictures: List<ConvImage>, margins: DoubleArray? = null, repeated: Set<String> = emptySet(), pageNumber: Int = 1): ConvPage {
+    fun page(content: PdfPageContent, pictures: List<ConvImage>, margins: DoubleArray? = null, repeated: Set<String> = emptySet(), pageNumber: Int = 1, hyphens: Hyphens? = null): ConvPage {
         val w = content.width; val h = content.height
         // Text a viewer would show (or, on a scanned page, the invisible text over the scan).
         val visible = content.chars.filter { !it.invisible }
@@ -185,7 +185,7 @@ internal object PdfLayout {
                         val box = fills.filter { f -> f.x <= item.x0 + 1 && f.x + f.w >= item.x1 - 1 && f.y <= item.y0 + 2 && f.y + f.h >= item.y1 - 2 && f.x + f.w < beside }
                             .minByOrNull { it.w * it.h }
                         val wrap = box?.let { it.x + it.w - (item.x0 - it.x).coerceIn(1.5, 12.0) } ?: beside
-                        val paras = paragraphs(item.lines, x0, x1, rulings, maxOf(wrap, item.x1), fills)
+                        val paras = paragraphs(item.lines, x0, x1, rulings, maxOf(wrap, item.x1), fills, hyphens)
                         var first = true
                         for ((para, bounds) in paras) {
                             val before = if (first) (bounds.first - prevBottom).coerceAtLeast(0.0) else para.spaceBefore
@@ -195,7 +195,7 @@ internal object PdfLayout {
                         }
                     }
                     is Item.Grid -> {
-                        blocks += item.table.build(x0, x1, rulings, (item.table.y0 - prevBottom).coerceAtLeast(0.0))
+                        blocks += item.table.build(x0, x1, rulings, (item.table.y0 - prevBottom).coerceAtLeast(0.0), hyphens)
                             .also { it.at = doubleArrayOf(item.table.x0, item.table.y0, item.table.x1, item.table.y1) }
                         prevBottom = item.table.y1
                     }
@@ -759,7 +759,7 @@ internal object PdfLayout {
 
     private fun paragraphs(
         lines: List<Line>, colLeft: Double, colRight: Double, rulings: List<Ruling>, wrapRight: Double = colRight,
-        fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect> = emptyList()
+        fills: List<io.github.baeseungwon1010.officecanvas.pdf.PdfRect> = emptyList(), hyphens: Hyphens? = null
     ): List<Pair<ConvParagraph, Pair<Double, Double>>> {
         // Pieces of one line join it (the pieces of a line split at a wide gap, e.g. a tab).
         val rows = ArrayList<MutableList<Line>>()
@@ -847,8 +847,12 @@ internal object PdfLayout {
                     if (last != null) {
                         val t = last.text
                         val narrow = blockRight - blockLeft < row.first().size * 4
-                        if (t.endsWith("-") && t.length > 1 && t[t.length - 2].isLetter() && row.first().text.firstOrNull()?.isLowerCase() == true)
-                            runs[runs.size - 1] = last.copyText(t.dropLast(1))
+                        if (t.endsWith("-") && t.length > 1 && t[t.length - 2].isLetter() && row.first().text.firstOrNull()?.isLowerCase() == true) {
+                            // (Unless it is the word's own: then it stays, the words joined at it.)
+                            val left = t.dropLast(1).takeLastWhile { it.isLetter() }
+                            val right = row.first().text.takeWhile { it.isLetter() }
+                            if (hyphens?.drops(left, right) != false) runs[runs.size - 1] = last.copyText(t.dropLast(1))
+                        }
                         // A column a few characters wide wraps between characters.
                         else if (narrow) {}
                         else if (!t.endsWith(" ")) runs[runs.size - 1] = last.copyText("$t ")
@@ -1052,7 +1056,7 @@ internal object PdfLayout {
         fun encloses(o: TableGrid) = x0 <= o.x0 + 1 && x1 >= o.x1 - 1 && y0 <= o.y0 + 1 && y1 >= o.y1 - 1 && (x1 - x0) * (y1 - y0) > (o.x1 - o.x0) * (o.y1 - o.y0)
         val pictures = ArrayList<ConvImage>()
 
-        fun build(colLeft: Double, colRight: Double, rulings: List<Ruling>, spaceBefore: Double): ConvTable {
+        fun build(colLeft: Double, colRight: Double, rulings: List<Ruling>, spaceBefore: Double, hyphens: Hyphens? = null): ConvTable {
             val nr = ys.size - 1; val nc = xs.size - 1
             // The rulings on each grid line, and the lines in each grid cell (a line on a
             // cell edge is in both cells), found once rather than for every cell.
@@ -1089,7 +1093,7 @@ internal object PdfLayout {
                 val placed = ArrayList<Pair<Double, ConvBlock>>()
                 for (b in blocks(inside)) {
                     var first = true
-                    for ((p, bounds) in paragraphs(b, cx0 + 1.5, cx1 - 1.5, rulings)) {
+                    for ((p, bounds) in paragraphs(b, cx0 + 1.5, cx1 - 1.5, rulings, hyphens = hyphens)) {
                         placed += bounds.first to (if (first) p.withSpaceBefore(0.0) else p).also { it.at = doubleArrayOf(cx0 + 1.5, bounds.first, cx1 - 1.5, bounds.second) }
                         first = false
                     }
@@ -1099,7 +1103,7 @@ internal object PdfLayout {
                         min(p.width, cx1 - cx0 - 2), p.height * min(1.0, (cx1 - cx0 - 2) / p.width), 0.0, 0.0))
                 }
                 // Tables in the cell, each built in it.
-                for (t in children) if ((t.x0 + t.x1) / 2 in cx0..cx1 && (t.y0 + t.y1) / 2 in cy0..cy1) placed += t.y0 to t.build(cx0 + 1.5, cx1 - 1.5, rulings, 0.0)
+                for (t in children) if ((t.x0 + t.x1) / 2 in cx0..cx1 && (t.y0 + t.y1) / 2 in cy0..cy1) placed += t.y0 to t.build(cx0 + 1.5, cx1 - 1.5, rulings, 0.0, hyphens)
                 val blocks = placed.sortedBy { it.first }.map { it.second }
                 // Vertical position of the text in the cell.
                 val textTop = inside.minOfOrNull { it.top }; val textBottom = inside.maxOfOrNull { it.bottom }

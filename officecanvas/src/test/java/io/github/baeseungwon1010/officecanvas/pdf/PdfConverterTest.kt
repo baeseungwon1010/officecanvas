@@ -261,6 +261,23 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `a hyphen ending a line stays where both halves are words, and goes where it split one`() {
+        val text = StringBuilder("BT /F1 13 Tf\n")
+        fun line(y: Int, s: String) = text.append("1 0 0 1 72 $y Tm ($s) Tj\n")
+        line(700, "The queue holds the tasks of every kind, the jobs that run at low-")
+        line(685, "priority and the ones that must run at once, all of them set in")
+        line(670, "one line, and the scheduler takes them in turn for the trans-")
+        line(655, "formation of each, as the low and the priority ones do.")
+        text.append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(text.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val xml = ZipFile(out).use { z -> z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString() }
+        val all = Regex("<w:p>.*?</w:p>").findAll(xml).joinToString("|") { p -> Regex("<w:t[^>]*>([^<]*)</w:t>").findAll(p.value).joinToString("") { it.groupValues[1] } }
+        assertTrue(all, "run at low-priority and" in all)
+        assertTrue(all, "for the transformation of each" in all)
+    }
+
+    @Test
     fun `text in a shaded box wraps at the box's edge`() {
         // Ending short of the page's text but at the box's edge, the first line runs on.
         val text = "0.9 g 60 676 280 40 re f 0 g BT /F1 10 Tf " +

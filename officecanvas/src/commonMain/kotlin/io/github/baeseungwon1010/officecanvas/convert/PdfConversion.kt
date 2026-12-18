@@ -69,8 +69,11 @@ internal object PdfConversion {
             val margins = ArrayList<DoubleArray?>()
             val fonts: MutableMap<String, Int> = HashMap()
             var hangul = 0; var latin = 0; var serif = 0; var sans = 0
+            // And the words, to tell a hyphen splitting a word at a line's end from the word's own.
+            val hyphens = Hyphens()
             for ((i, p) in pages.withIndex()) {
                 val c = reader.read(p)
+                hyphens.scan(c.chars)
                 margins += PdfLayout.margins(c, repeated, i + 1, decorations)
                 for (ch in c.chars) if (ch.text.isNotBlank()) {
                     fonts[ch.font.family] = (fonts[ch.font.family] ?: 0) + 1
@@ -136,7 +139,7 @@ internal object PdfConversion {
                             ConvImage(data, mark || img.png, img.width, img.height, pic.w, pic.h, pic.x, pic.y, img.text || pic.drawing || PdfLayout.placeKey(pic) in decorations)
                         }
                     }
-                    return PdfLayout.page(c, pictures, shared[sizes[i]], repeated, i + 1)
+                    return PdfLayout.page(c, pictures, shared[sizes[i]], repeated, i + 1, hyphens)
                 }
                 for ((i, p) in pages.withIndex()) {
                     var page = if (mark) measured.getOrPut(i) { read(i, p) } else read(i, p)
