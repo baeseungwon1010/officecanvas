@@ -4,6 +4,7 @@ import io.github.baeseungwon1010.officecanvas.base.Bmp
 import io.github.baeseungwon1010.officecanvas.base.Pixels
 import io.github.baeseungwon1010.officecanvas.base.Png
 import io.github.baeseungwon1010.officecanvas.base.decodeJpeg
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 import kotlin.wasm.unsafe.UnsafeWasmMemoryApi
 import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
@@ -81,6 +82,16 @@ internal class WebCanvasGfx private constructor(private val c: JsAny, val width:
     @OptIn(UnsafeWasmMemoryApi::class)
     override fun picture(key: Any?, bytes: () -> ByteArray?, full: FloatArray, clip: FloatArray) {
         val data = bytes() ?: return
+        if (Metafile.isMetafile(data)) {
+            save()
+            try {
+                clipRect(clip[0], clip[1], clip[2], clip[3])
+                Metafile.draw(this, data, full[0], full[1], full[2], full[3])
+            } finally {
+                restore()
+            }
+            return
+        }
         val k = pxPerUnit()
         val max = (((full[2] - full[0]) * k) * ((full[3] - full[1]) * k) * 4).toLong().coerceIn(1L, 16_000_000L)
         val px: Pixels = when {

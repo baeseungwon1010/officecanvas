@@ -10,6 +10,7 @@ import io.github.baeseungwon1010.officecanvas.draw.Shape
 import io.github.baeseungwon1010.officecanvas.draw.TextMeasure
 import io.github.baeseungwon1010.officecanvas.draw.TextStyle
 import io.github.baeseungwon1010.officecanvas.draw.forEachOp
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 import io.github.baeseungwon1010.officecanvas.slide.OfficeFonts
 import io.github.baeseungwon1010.officecanvas.slide.SlideRenderer
 
@@ -103,6 +104,8 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
         var kept = cached != null
         val bitmap = cached ?: run {
             val data = bytes() ?: return
+            // A metafile is drawn as what it is made of.
+            if (Metafile.isMetafile(data)) { metafile(data, full, clip); return }
             val (decoded, largest) = SafeBitmaps.decodeSized(data, dst.width() * k, dst.height() * k) ?: return
             kept = key != null && pictures?.put(key, decoded, largest) == true
             decoded
@@ -114,6 +117,16 @@ internal class CanvasGfx(private val canvas: Canvas, private val pictures: Pictu
         } finally {
             canvas.restore()
             if (!kept) bitmap.recycle()
+        }
+    }
+
+    private fun metafile(data: ByteArray, full: FloatArray, clip: FloatArray) {
+        save()
+        try {
+            clipRect(clip[0], clip[1], clip[2], clip[3])
+            Metafile.draw(this, data, full[0], full[1], full[2], full[3])
+        } finally {
+            restore()
         }
     }
 

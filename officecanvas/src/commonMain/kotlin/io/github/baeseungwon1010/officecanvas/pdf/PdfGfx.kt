@@ -13,6 +13,7 @@ import io.github.baeseungwon1010.officecanvas.draw.forEachOp
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxDoc
 import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
 import io.github.baeseungwon1010.officecanvas.hwpx.PageDrawer
+import io.github.baeseungwon1010.officecanvas.metafile.Metafile
 
 /** Text where the platform can measure it and give glyph outlines (traced, in the browser). */
 internal interface GlyphSource : TextMeasure {
@@ -178,7 +179,19 @@ internal class PdfGfx(
     override fun picture(key: Any?, bytes: () -> ByteArray?, full: FloatArray, clip: FloatArray) {
         val k = pxPerUnit().toDouble()
         val wantW = (full[2] - full[0]) * k; val wantH = (full[3] - full[1]) * k
-        val id = (if (key != null) pictures.ids.getOrPut(key) { image(bytes, wantW, wantH) } else image(bytes, wantW, wantH)) ?: return
+        val id = (if (key != null) pictures.ids.getOrPut(key) { image(bytes, wantW, wantH) } else image(bytes, wantW, wantH))
+        if (id == null) {
+            // A metafile is written as what it is made of.
+            val data = bytes()?.takeIf { Metafile.isMetafile(it) } ?: return
+            save()
+            try {
+                clipRect(clip[0], clip[1], clip[2], clip[3])
+                Metafile.draw(this, data, full[0], full[1], full[2], full[3])
+            } finally {
+                restore()
+            }
+            return
+        }
         page.save()
         rect(clip[0], clip[1], clip[2], clip[3])
         page.clip(false)

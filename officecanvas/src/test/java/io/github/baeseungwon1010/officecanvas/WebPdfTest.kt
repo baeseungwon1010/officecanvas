@@ -7,6 +7,10 @@ import io.github.baeseungwon1010.officecanvas.base.Png
 import io.github.baeseungwon1010.officecanvas.convert.DocConversion
 import io.github.baeseungwon1010.officecanvas.draw.OfficeFace
 import io.github.baeseungwon1010.officecanvas.draw.TextStyle
+import io.github.baeseungwon1010.officecanvas.hwpx.HwpxDoc
+import io.github.baeseungwon1010.officecanvas.hwpx.HwpxElement
+import io.github.baeseungwon1010.officecanvas.hwpx.HwpxPage
+import io.github.baeseungwon1010.officecanvas.metafile.WmfTest
 import io.github.baeseungwon1010.officecanvas.pdf.DocumentPdf
 import io.github.baeseungwon1010.officecanvas.pdf.GlyphSource
 import io.github.baeseungwon1010.officecanvas.pdf.GlyphTrace
@@ -225,5 +229,22 @@ class WebPdfTest {
             val text = pdf.pages.joinToString("") { p -> reader.read(p).chars.joinToString("") { it.text } }.replace(" ", "")
             assertTrue("$path: $phrase in ${text.take(200)}", text.contains(phrase))
         }
+    }
+
+    @Test
+    fun `a Windows metafile on a page goes into the PDF as vectors`() {
+        val wmf = WmfTest.redSquareWmf()
+        val image = HwpxElement.ImageEl(2000, 2000, 10000, 10000, null, { wmf })
+        val doc = HwpxDoc(listOf(HwpxPage(21000, 29700, listOf(image))))
+        val out = ByteBuilder()
+        assertEquals(1, DocumentPdf.write(doc, { it.bytes?.invoke() }, AwtGlyphs, out, 150, 10))
+        val pdf = PdfDocument.open(out.toByteArray())
+        val page = PdfPageReader(pdf).read(pdf.pages[0])
+        assertTrue("no pictures: ${page.pictures.size}", page.pictures.none { !it.drawing })
+        // The red square, inset by a tenth of the picture on each side: 80 of 100 units, 100 pt wide.
+        val red = page.rects.filter { it.color and 0xFFFFFF == 0xFF0000 }
+        assertEquals(1, red.size)
+        assertEquals(80.0, red[0].w, 0.5)
+        assertEquals(20.0 + 10.0, red[0].x, 0.5)
     }
 }

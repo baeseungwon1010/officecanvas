@@ -132,7 +132,7 @@ On 69 real Hangul documents converted to Word, 99.8 % of the text comes out in o
 
 The converter is common Kotlin code built for WebAssembly as well. `./gradlew :web:site` builds the page in `web/build/site` (the page, a worker and the module, about 270 KB compressed); it needs a browser with WebAssembly GC (Chrome and Edge 119, Firefox 120, Safari 18.2). Pages are kept to one page there too, with the Word layout measuring text with the browser's own fonts: on 40 real PDFs (607 pages) every converted file has the PDF's page count, against 35 without it. Vector drawings are drawn with the browser's OffscreenCanvas, and JPEGs that must be decoded (CMYK, or with a soft mask) with the library's own decoder. Word and Hangul documents convert into one another there too.
 
-Word and Hangul documents become PDFs in the browser as well (`DocumentConverter.toPdf`, the page's "PDF" button), drawn by the same page drawing code as on Android. Text is set in the browser's own fonts and stays searchable text: the browser gives no glyph outlines, so each glyph is drawn large once and its outline traced back from the drawing, within a few thousandths of an em of the font's own. Lines, shapes and equations are vectors; PNG, JPEG, BMP and GIF pictures are decoded by the library (Windows metafiles are left out there). Slides are drawn on Android only.
+Word and Hangul documents become PDFs in the browser as well (`DocumentConverter.toPdf`, the page's "PDF" button), drawn by the same page drawing code as on Android. Text is set in the browser's own fonts and stays searchable text: the browser gives no glyph outlines, so each glyph is drawn large once and its outline traced back from the drawing, within a few thousandths of an em of the font's own. Lines, shapes and equations are vectors; PNG, JPEG, BMP and GIF pictures are decoded by the library, and Windows metafiles (EMF, WMF) are played into vectors. Slides are drawn on Android only.
 
 ### Files from other people
 
@@ -191,7 +191,7 @@ Not rendered: scatter, radar and 3-D charts, inner shadows, glow, reflections, b
 | Tables continued across pages, rows taller than a page cut between their lines | ✓ | ✓ |
 | Equations (Hangul's equation scripts, typeset again into their saved box) | ✓ | ✓ |
 | Objects set like characters in a line of text | ✓ | ✓ |
-| Pictures | inline and floating; crop | same |
+| Pictures (PNG, JPEG, BMP, GIF; EMF and WMF drawn as vectors) | inline and floating; crop | same |
 | Headers and footers (odd/even pages, changing mid-section), page numbers and the page number field, pages hiding them, numbering starting over | ✓ | ✓ |
 | Drawing objects: lines, rectangles, ellipses, polygons, groups, text boxes | ✓ (arcs and curves through their points) | ✓ |
 | Footnotes, charts, multiple columns | — | — |
