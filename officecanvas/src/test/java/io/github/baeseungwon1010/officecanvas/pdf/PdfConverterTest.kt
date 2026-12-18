@@ -244,6 +244,35 @@ class PdfConverterTest {
     }
 
     @Test
+    fun `two ruled tables one over the other, their rules down a little apart, keep their own columns`() {
+        // The tables' rules down lie less than a point apart, the lower table's first: they
+        // aren't one rule (the upper table's would be taken by the lower one's and its cells joined).
+        val content = StringBuilder("0.5 w\n")
+        val text = StringBuilder("BT /F1 10 Tf\n")
+        fun table(name: String, top: Double, xs: List<Double>) {
+            for (k in 0..1) content.append("72 ${top - k * 20} m 472 ${top - k * 20} l S\n")
+            for (x in xs) content.append("$x $top m $x ${top - 20} l S\n")
+            for (c in 0 until xs.size - 1) text.append("1 0 0 1 ${xs[c] + 3} ${top - 14} Tm ($name$c) Tj\n")
+        }
+        val upper = listOf(72.0, 172.0, 272.0, 372.0, 472.0)
+        table("A", 700.0, upper)
+        table("B", 660.0, upper.map { if (it in 100.0..400.0) it - 0.8 else it })
+        content.append(text).append("ET")
+        val out = File.createTempFile("conv", ".docx").apply { deleteOnExit() }
+        PdfConverter.convert(TestPdf.page(content.toString(), mapOf("F1" to "Helvetica")), out, ConvertFormat.DOCX)
+        val doc = DocxParser.parse(out)
+        try {
+            val tables = all(doc.pages[0].elements).filterIsInstance<HwpxElement.Table>()
+            fun cellTexts(t: HwpxElement.Table) = t.cells.map { row -> row.map { c -> c?.let { texts(it.elements).joinToString(" ").trim() } ?: "" } }
+            val got = tables.map { cellTexts(it) }
+            assertEquals(got.toString(), listOf(listOf("A0", "A1", "A2", "A3")), got.single { t -> t.flatten().any { "A0" in it } })
+            assertEquals(got.toString(), listOf(listOf("B0", "B1", "B2", "B3")), got.single { t -> t.flatten().any { "B0" in it } })
+        } finally {
+            doc.resources?.close()
+        }
+    }
+
+    @Test
     fun `a table drawn as a box round each cell, the boxes apart, is one table`() {
         // An HTML table with cell spacing: a frame, and in it a box round each cell, 2.4 pt from the next.
         val content = StringBuilder("0.5 g\n")

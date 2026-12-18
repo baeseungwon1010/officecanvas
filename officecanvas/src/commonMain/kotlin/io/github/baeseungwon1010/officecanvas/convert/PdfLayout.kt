@@ -1468,15 +1468,28 @@ internal object PdfLayout {
 
     /** Collinear rulings that touch, joined. */
     private fun merge(rs: List<Ruling>, horizontal: Boolean): List<Ruling> {
-        val sorted = rs.sortedWith(compareBy<Ruling> { roundHalfUp((if (horizontal) it.y0 else it.x0) * 2) }.thenBy { if (horizontal) it.x0 else it.y0 })
+        fun at(r: Ruling) = if (horizontal) r.y0 else r.x0
+        fun from(r: Ruling) = if (horizontal) r.x0 else r.y0
+        fun to(r: Ruling) = if (horizontal) r.x1 else r.y1
         val out = ArrayList<Ruling>()
-        for (r in sorted) {
-            val last = out.lastOrNull()
-            if (last != null && horizontal && abs(last.y0 - r.y0) < 1.0 && r.x0 <= last.x1 + 2) {
-                out[out.size - 1] = Ruling(last.x0, last.y0, max(last.x1, r.x1), last.y1, max(last.width, r.width), last.color)
-            } else if (last != null && !horizontal && abs(last.x0 - r.x0) < 1.0 && r.y0 <= last.y1 + 2) {
-                out[out.size - 1] = Ruling(last.x0, last.y0, last.x1, max(last.y1, r.y1), max(last.width, r.width), last.color)
-            } else out += r
+        // Rulings less than a point apart across, in runs; in a run, those end to end or
+        // overlapping along are one. (Two tables' rules a little apart, one above the
+        // other, aren't: one table's rule down would take the other's place.)
+        val sorted = rs.sortedBy { at(it) }
+        var i = 0
+        while (i < sorted.size) {
+            var j = i + 1
+            while (j < sorted.size && at(sorted[j]) - at(sorted[j - 1]) < 1.0) j++
+            var last: Ruling? = null
+            for (r in sorted.subList(i, j).sortedBy { from(it) }) {
+                val l = last
+                last = if (l != null && from(r) <= to(l) + 2 && abs(at(r) - at(l)) < 1.0) {
+                    if (horizontal) Ruling(l.x0, l.y0, max(l.x1, r.x1), l.y1, max(l.width, r.width), l.color)
+                    else Ruling(l.x0, l.y0, l.x1, max(l.y1, r.y1), max(l.width, r.width), l.color)
+                } else { l?.let { out += it }; r }
+            }
+            last?.let { out += it }
+            i = j
         }
         return out
     }
